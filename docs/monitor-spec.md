@@ -63,7 +63,7 @@ In a table cell `-` means "nothing / none". Cells never contain a pipe character
   AppIndicator shows only the icon, so on GNOME the metrics are in the tooltip only (where the extension shows
   it). The Mac `temp` item needs sensors (R2) and is not offered.
 - **Choice of items**: `monitor_tray_items` in `config.json` (the Mac `menuBarItems`). Empty by default: nothing
-  is sampled until the user opts in, because the settings window only comes in Phase 11.
+  is sampled until the user opts in in the settings window (`menew settings`).
 
 ## Vectors
 

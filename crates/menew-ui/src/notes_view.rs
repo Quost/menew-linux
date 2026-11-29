@@ -526,7 +526,8 @@ impl NotesApp {
                 sub = if sub.is_empty() { tags_line } else { format!("{sub}\n{tags_line}") };
             }
             let age = format_age(age_between(now_ms, ((n.updated + notes::SWIFT_EPOCH_OFFSET) * 1000.0) as i64));
-            let row = adw::ActionRow::builder().title(glib::markup_escape_text(&n.title(lang))).subtitle(glib::markup_escape_text(&sub)).title_lines(1).subtitle_lines(2).activatable(true).icon_name(icon).build();
+            let row = adw::ActionRow::builder().title(glib::markup_escape_text(&n.title(lang))).subtitle(glib::markup_escape_text(&sub)).title_lines(1).subtitle_lines(2).activatable(true).build();
+            row.add_prefix(&gtk4::Image::from_icon_name(icon));
             row.add_suffix(&gtk4::Label::builder().label(age).css_classes(["dim-label", "caption"]).build());
             ui.list.append(&row);
             ids.push(n.id.clone());

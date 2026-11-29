@@ -10,6 +10,9 @@ pub enum Language {
 }
 
 impl Language {
+    /// Every language the interface has, in the order the settings window lists them.
+    pub const ALL: [Language; 5] = [Language::En, Language::Pt, Language::De, Language::Es, Language::Zh];
+
     pub fn code(&self) -> &'static str {
         match self {
             Language::En => "en",

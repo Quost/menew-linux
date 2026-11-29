@@ -73,7 +73,14 @@ impl Updater {
     }
 
     pub fn toggle_auto(&self) {
-        let want = !self.auto.get();
+        self.set_auto(!self.auto.get());
+    }
+
+    /// Turn the automatic check on or off (the tray and the settings window).
+    pub fn set_auto(&self, want: bool) {
+        if self.auto.get() == want {
+            return;
+        }
         self.auto.set(want);
         let mut cfg = menew_core::Config::load();
         cfg.auto_update_check = want;

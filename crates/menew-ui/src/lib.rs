@@ -87,6 +87,8 @@ pub use monitor_view::{MonitorWidget, MonitorWindow};
 pub mod dialogs;
 #[cfg(target_os = "linux")]
 pub mod welcome;
+#[cfg(target_os = "linux")]
+pub mod settings;
 
 #[cfg(target_os = "linux")]
 pub mod palette {
@@ -1076,8 +1078,8 @@ pub mod palette {
                         .subtitle("\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}")
                         .title_lines(1)
                         .subtitle_lines(1)
-                        .icon_name("dialog-password-symbolic")
                         .build();
+                    row.add_prefix(&gtk4::Image::from_icon_name("dialog-password-symbolic"));
                     self.list_box.append(&row);
                 }
                 *self.visible_passwords.borrow_mut() = found;
@@ -1094,8 +1096,8 @@ pub mod palette {
                         .title_lines(1)
                         .subtitle_lines(1)
                         .use_markup(false)
-                        .icon_name("insert-text-symbolic")
                         .build();
+                    row.add_prefix(&gtk4::Image::from_icon_name("insert-text-symbolic"));
                     self.list_box.append(&row);
                 }
                 *self.visible_snippets.borrow_mut() = found;

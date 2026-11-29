@@ -12,7 +12,7 @@ Terminal=false
 Categories=Utility;
 Keywords=launcher;clipboard;palette;calculator;screenshot;notes;
 StartupNotify=false
-Actions=clipboard;capture;new-note;welcome;
+Actions=clipboard;capture;new-note;welcome;settings;
 
 [Desktop Action clipboard]
 Name=Clipboard history
@@ -37,6 +37,14 @@ Name[de]=Neue Notiz
 Name[es]=Nueva nota
 Name[zh_CN]=新建笔记
 Exec=menew run note.new
+
+[Desktop Action settings]
+Name=Settings
+Name[pt]=Configurações
+Name[de]=Einstellungen
+Name[es]=Ajustes
+Name[zh_CN]=设置
+Exec=menew settings
 
 [Desktop Action welcome]
 Name=Welcome and setup

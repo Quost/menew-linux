@@ -114,7 +114,11 @@ Capture an area, a window or the whole screen (Menew asks the screenshot portal,
 
 CPU with a graph of the last 2 minutes, each core, the GPU where the driver reports it (AMD), **memory** split into apps, system and compressed with swap and a pressure badge, disk space, network speed with graphs, the battery with the time left and the **top processes by CPU and by memory**. Quit one with a click (SIGTERM); if it ignores that, a separate **Force Quit** button appears. Only your own processes are listed: the system and other users' are never offered. It opens from the tray, the palette ("system monitor") and `menew monitor`, and it reads the machine only while the window is open.
 
-To show metrics in the tray (CPU, memory, network, disk, battery, a CPU graph), put them in `~/.config/menew/config.json` until the settings window arrives: `{"monitor_tray_items": ["cpu", "ram", "net"]}`. KDE Plasma shows them as text in the panel; GNOME's AppIndicator shows only the icon, so there they are in the tooltip. History, temperatures, battery health and alerts are not here yet.
+To show metrics in the tray (CPU, memory, network, disk, battery, a CPU graph), turn them on in `menew settings` (or put them in `~/.config/menew/config.json`: `{"monitor_tray_items": ["cpu", "ram", "net"]}`). KDE Plasma shows them as text in the panel; GNOME's AppIndicator shows only the icon, so there they are in the tooltip. History, temperatures, battery health and alerts are not here yet.
+
+### ⚙️ Settings: `menew settings`
+
+One window for what used to mean editing `config.json`: the interface language (follow the system, or English, Portuguese, German, Spanish or Chinese), start at login, what happens after picking a clipboard entry (copy and paste, or only copy), how many entries are kept and for how long, reading the text inside copied images, apps that are never saved, the automatic update check and the metrics in the tray. Everything is saved as you change it; the language, the clipboard options and the tray metrics are read when Menew starts, so they apply at the next start. It also opens from the palette ("settings") and the tray menu.
 
 ## Everything else
 
