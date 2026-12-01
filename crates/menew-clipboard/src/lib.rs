@@ -358,7 +358,7 @@ mod linux_listener {
     pub async fn start_gnome_dbus_listener(service: Arc<ClipboardService>) -> Result<zbus::Connection, Box<dyn std::error::Error + Send + Sync>> {
         let dbus_obj = MenewDbusClipboard { service };
 
-        let conn = zbus::connection::Builder::session()?.name("org.menew.ClipboardService")?.serve_at("/org/menew/Clipboard", dbus_obj)?.build().await?;
+        let conn = zbus::connection::Builder::session().name("org.menew.ClipboardService").serve_at("/org/menew/Clipboard", dbus_obj).build().await?;
 
         info!("D-Bus service 'org.menew.ClipboardService' registered successfully on session bus");
         Ok(conn)
