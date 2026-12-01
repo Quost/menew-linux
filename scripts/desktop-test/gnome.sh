@@ -33,7 +33,7 @@ source "$HERE/lib.sh"
 export MENEW_DB_PATH="$TEST_ROOT/clipboard.db"
 SHELL_LOG="$TEST_ROOT/gnome-shell.log"
 MENEW_LOG="$TEST_ROOT/menew.log"
-UUID="menew-bridge@menew.web.app"
+UUID="menew-bridge@pururucos.com.br"
 SHOT="$REPO_ROOT/docs/desktop-tests/gnome-palette.png"
 
 cleanup() {
@@ -56,7 +56,8 @@ gsettings set org.gnome.desktop.interface icon-theme Adwaita
 
 # start the headless shell (unsafe mode allows org.gnome.Shell.Screenshot)
 export XDG_SESSION_TYPE=wayland
-gnome-shell --wayland --headless --no-x11 --unsafe-mode --virtual-monitor 1280x800 >"$SHELL_LOG" 2>&1 &
+# the extension logs each copy with console.debug: show those messages so the checks below can see them
+G_MESSAGES_DEBUG="GNOME Shell" gnome-shell --wayland --headless --no-x11 --unsafe-mode --virtual-monitor 1280x800 >"$SHELL_LOG" 2>&1 &
 track $!
 
 if wait_for 30 bash -c 'for s in "$XDG_RUNTIME_DIR"/wayland-*; do [ -S "$s" ] && exit 0; done; exit 1'; then
@@ -102,6 +103,13 @@ wait_for 10 grep -q 'watcher ready' "$TEST_ROOT/watcher.log" || fail "StatusNoti
 export LC_ALL=C.UTF-8
 # enables the hidden `__select-clipboard|__pin-clipboard|__delete-clipboard` commands in the daemon
 export MENEW_TEST=1
+# shortens the 30 s clear of a copied secret (only with MENEW_TEST=1)
+export MENEW_SECRET_CLEAR_SECS=3
+
+# Phase 10: the tray shows CPU, memory and disk (the choice lives in config.json until the settings window of Phase 11)
+mkdir -p "$XDG_CONFIG_HOME/menew"
+printf '{"monitor_tray_items": ["cpu", "ram", "disk"]}
+' > "$XDG_CONFIG_HOME/menew/config.json"
 
 # start menew (daemon)
 "$MENEW_BIN" >"$MENEW_LOG" 2>&1 &
@@ -206,6 +214,14 @@ de_pause_probe() {
     if grep -a -q 'Capture paused: the clipboard is not read' "$MENEW_LOG"; then pass "the daemon answered ShouldCapture=false while paused (daemon log)"; else fail "no 'Capture paused' line in the daemon log"; fi
 }
 phase5_checks
+source "$HERE/phase6.sh"
+phase6_checks
+source "$HERE/phase7.sh"
+phase7_checks
+source "$HERE/phase10.sh"
+phase10_checks
+source "$HERE/actions.sh"
+actions_checks
 
 echo "----"
 if [ "$FAILS" -eq 0 ]; then echo "RESULT: all checks passed"; else echo "RESULT: $FAILS check(s) FAILED"; fi

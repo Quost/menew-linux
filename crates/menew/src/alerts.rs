@@ -5,7 +5,7 @@
 use gtk4::gio;
 use gtk4::prelude::*;
 use libadwaita as adw;
-use menew_core::focus::FocusEvent;
+use menew_core::focus::{FocusEvent, NoHooks};
 use menew_core::strings::tr;
 use menew_core::time_zones::{TzCtx, Zone};
 use menew_core::timers::{clock, segment_text};
@@ -41,7 +41,7 @@ pub fn tray_status(state: &PaletteState, now: f64, lang: Language) -> TrayStatus
     if state.queue.is_on() {
         parts.push(format!("{} {}", tr("queue_label", lang, &[]), state.queue.len()));
     }
-    TrayStatus { summary: parts.join(" \u{b7} "), lines, paused: false, queue: state.queue.len(), metrics: String::new() }
+    TrayStatus { summary: parts.join(" \u{b7} "), lines, paused: false, queue: state.queue.len(), ..TrayStatus::default() }
 }
 
 /// Fire what is due at `now`. Returns true when something ended (the tray needs a refresh).
@@ -56,8 +56,7 @@ pub fn tick(app: &adw::Application, state: &mut PaletteState, now: f64, lang: La
         notify(app, &format!("timer-{}", c.id), &title, &body);
         play_sound();
     }
-    let hooks = state.focus_hooks.as_mut();
-    if let Some(ev) = state.focus.tick(now, hooks) {
+    if let Some(ev) = state.focus.tick(now, &mut NoHooks) {
         changed = true;
         match ev {
             FocusEvent::FocusFinished { rest_minutes } => {

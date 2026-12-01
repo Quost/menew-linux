@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
 
-UUID="menew-bridge@menew.web.app"
+UUID="menew-bridge@pururucos.com.br"
 DEST_DIR="${HOME}/.local/share/gnome-shell/extensions/${UUID}"
 
 echo "Installing Menew GNOME Shell extension to ${DEST_DIR}..."

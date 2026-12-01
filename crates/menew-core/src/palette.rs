@@ -8,6 +8,7 @@ use crate::clip_item::collapsed_preview;
 use crate::clip_smart::{self, SmartRun};
 use crate::clipboard_db::ClipKind;
 use crate::snippets::Snippet;
+use crate::notes::Note;
 use crate::currency;
 use crate::desktop_entry::DesktopApp;
 use crate::dev_tools;
@@ -46,7 +47,8 @@ impl Kind {
             Kind::Clip => "kind_clip",
             Kind::Tip => "kind_tip",
             Kind::Snippet => "kind_snippet",
-            Kind::Profile | Kind::Window | Kind::Note => "kind_action",
+            Kind::Note => "kind_note",
+            Kind::Profile | Kind::Window => "kind_action",
         };
         tr(key, lang, &[])
     }
@@ -100,6 +102,11 @@ pub enum ItemAction {
     PasteEntry(i64),
     /// Paste the snippet with this id (asks its `{input:}` fields first).
     PasteSnippet(String),
+    /// Open this note (by id) in the notes window; protected ones ask for the password first.
+    OpenNote(String),
+    NewNote,
+    NewPasswordsNote,
+    OpenMonitor,
     /// Pause the capture for that many minutes, or until resumed.
     PauseClipboard(Option<u32>),
     ResumeClipboard,
@@ -107,6 +114,20 @@ pub enum ItemAction {
     ToggleQueue,
     /// Paste the next item of the queue.
     PasteNext,
+    /// Look for a new version now (or show the one already found).
+    CheckUpdates,
+    /// Capture an area or window (the system asks which) and open the annotation editor.
+    Capture,
+    /// Capture the whole screen and open the annotation editor.
+    CaptureFull,
+    /// Capture an area and copy the text in it.
+    CaptureText,
+    /// Capture an area and copy the content of the QR code in it (a link is never opened).
+    QrScan,
+    /// Show the QR code of this text, or of the copied text when `None`.
+    QrShow(Option<String>),
+    /// Show the QR window in its Wi-Fi mode.
+    QrWifi,
     /// A command run by the daemon (quick actions `qa.*`, notes `note.*`, screenshots `cap.*`,
     /// windows `win.*`, the Menew window `win.open:*`...), see `crates/menew/src/commands.rs`.
     Command(String),
@@ -142,14 +163,26 @@ impl ItemAction {
             ItemAction::GenerateUuid => "generate-uuid".into(),
             ItemAction::CopyUnixTimestamp => "copy-unix-timestamp".into(),
             ItemAction::Quit => "quit".into(),
+            ItemAction::CheckUpdates => "check-updates".into(),
             ItemAction::PasteClip(_) => "paste-clip".into(),
             ItemAction::PasteEntry(id) => format!("paste-entry:{id}"),
             ItemAction::PasteSnippet(id) => format!("paste-snippet:{id}"),
+            ItemAction::OpenNote(id) => format!("open-note:{id}"),
+            ItemAction::NewNote => "new-note".into(),
+            ItemAction::NewPasswordsNote => "new-passwords-note".into(),
+            ItemAction::OpenMonitor => "open-monitor".into(),
             ItemAction::PauseClipboard(Some(m)) => format!("pause-clipboard:{m}"),
             ItemAction::PauseClipboard(None) => "pause-clipboard".into(),
             ItemAction::ResumeClipboard => "resume-clipboard".into(),
             ItemAction::ToggleQueue => "toggle-queue".into(),
             ItemAction::PasteNext => "paste-next".into(),
+            ItemAction::Capture => "capture".into(),
+            ItemAction::CaptureFull => "capture-full".into(),
+            ItemAction::CaptureText => "capture-text".into(),
+            ItemAction::QrScan => "qr-scan".into(),
+            ItemAction::QrShow(None) => "qr-show".into(),
+            ItemAction::QrShow(Some(t)) => format!("qr-show:{t}"),
+            ItemAction::QrWifi => "qr-wifi".into(),
             ItemAction::Command(c) => format!("command:{c}"),
         }
     }
@@ -238,8 +271,6 @@ pub struct ClipContext<'a> {
     pub paused: bool,
     pub queue_on: bool,
     pub queue_len: usize,
-    /// The clipboard feature is turned off in Settings: no clipboard items at all.
-    pub disabled: bool,
 }
 
 
@@ -258,6 +289,8 @@ pub struct PaletteContext<'a> {
     pub scripts: &'a [Script],
     pub autostart_on: bool,
     pub clip: ClipContext<'a>,
+    /// The notes: protected ones have only their title in `text`.
+    pub notes: &'a [Note],
     /// Items of the other features (quick actions, notes, screenshots, windows), already built for
     /// the text typed. They are searched and ranked like the Menew actions.
     pub extra: &'a [PaletteItem],
@@ -301,8 +334,7 @@ pub fn results(ctx: &PaletteContext, raw: &str, clip_search: &dyn Fn(&str) -> Ve
         pool.extend(transform_items(text, &q, lang));
         pool.extend(smart_items(text, ctx));
     }
-    let hits = if ctx.clip.disabled { vec![] } else { clip_search(raw) };
-    for hit in hits.into_iter().take(6) {
+    for hit in clip_search(raw).into_iter().take(6) {
         let (icon, action) = match hit.kind {
             ClipKind::Text => ("edit-paste-symbolic", ItemAction::PasteClip(hit.text)),
             ClipKind::Image => ("image-x-generic-symbolic", ItemAction::PasteEntry(hit.id)),
@@ -347,6 +379,7 @@ fn smart_items(text: &str, ctx: &PaletteContext) -> Vec<PaletteItem> {
             let action = match a.run {
                 SmartRun::Open(u) => ItemAction::OpenUri(u),
                 SmartRun::Copy(t) => ItemAction::Copy(t),
+                SmartRun::ShowQr(t) => ItemAction::QrShow(Some(t)),
             };
             PaletteItem::new(&format!("smart.{}", a.id), Kind::Action, &a.title).subtitle(&a.subtitle).kw(&a.keywords).icon(Icon::Symbol(a.icon)).forget().act(action)
         })
@@ -375,16 +408,8 @@ fn tips(lang: Language) -> Vec<PaletteItem> {
 
 /// Everything that can run now: the Menew actions and the installed apps.
 fn commands(ctx: &PaletteContext) -> Vec<PaletteItem> {
-    let mut out = vec![];
-    if !ctx.clip.disabled {
-        clipboard_commands(ctx, &mut out);
-    }
-    other_commands(ctx, &mut out);
-    out
-}
-
-fn clipboard_commands(ctx: &PaletteContext, out: &mut Vec<PaletteItem>) {
     let lang = ctx.lang;
+    let mut out = vec![];
     out.push(
         PaletteItem::new("action.clipboard", Kind::Action, &tr("act_clipboard", lang, &[]))
             .subtitle(&tr("act_sub_clipboard", lang, &[]))
@@ -433,6 +458,47 @@ fn clipboard_commands(ctx: &PaletteContext, out: &mut Vec<PaletteItem>) {
                 .act(ItemAction::PasteNext),
         );
     }
+    // the screen (`Palette.commands`: ocr, screenshot, screenshotfull, qrscan, qrshow, qrwifi)
+    out.push(
+        PaletteItem::new("action.ocr", Kind::Action, &tr("act_ocr", lang, &[]))
+            .kw("ocr texto text capturar capture scan ler read textsniper")
+            .icon(Icon::Symbol("edit-find-symbolic"))
+            .shortcut("Ctrl+Alt+Shift+T")
+            .act(ItemAction::CaptureText),
+    );
+    out.push(
+        PaletteItem::new("action.screenshot", Kind::Action, &tr("act_capture", lang, &[]))
+            .subtitle(&tr("act_capture_sub", lang, &[]))
+            .kw("print screenshot captura capturar tela imagem anotar annotate cleanshot bildschirmfoto captura 截图")
+            .icon(Icon::Symbol("applets-screenshooter-symbolic"))
+            .shortcut("Ctrl+Alt+Shift+S")
+            .act(ItemAction::Capture),
+    );
+    out.push(
+        PaletteItem::new("action.screenshotfull", Kind::Action, &tr("act_capture_full", lang, &[]))
+            .kw("print screenshot tela inteira full screen captura")
+            .icon(Icon::Symbol("video-display-symbolic"))
+            .act(ItemAction::CaptureFull),
+    );
+    out.push(
+        PaletteItem::new("action.qrscan", Kind::Action, &tr("act_qr_scan", lang, &[]))
+            .kw("qr qrcode ler scan escanear código code barcode lesen escanear 二维码 扫描")
+            .icon(Icon::Symbol("view-grid-symbolic"))
+            .act(ItemAction::QrScan),
+    );
+    out.push(
+        PaletteItem::new("action.qrshow", Kind::Action, &tr("act_qr_show", lang, &[]))
+            .subtitle(&tr("qr_phone_sub", lang, &[]))
+            .kw("qr qrcode gerar generate mostrar show celular phone link compartilhar share 二维码 生成")
+            .icon(Icon::Symbol("view-grid-symbolic"))
+            .act(ItemAction::QrShow(None)),
+    );
+    out.push(
+        PaletteItem::new("action.qrwifi", Kind::Action, &tr("act_qr_wifi", lang, &[]))
+            .kw("qr qrcode wifi wi-fi rede network senha password visitante guest wlan 无线")
+            .icon(Icon::Symbol("network-wireless-symbolic"))
+            .act(ItemAction::QrWifi),
+    );
     // snippets (`Palette.commands`)
     for s in ctx.clip.snippets {
         out.push(
@@ -443,10 +509,30 @@ fn clipboard_commands(ctx: &PaletteContext, out: &mut Vec<PaletteItem>) {
                 .act(ItemAction::PasteSnippet(s.id.clone())),
         );
     }
-}
-
-fn other_commands(ctx: &PaletteContext, out: &mut Vec<PaletteItem>) {
-    let lang = ctx.lang;
+    // notes (`Palette.commands`): the title and preview, the text as keywords (protected ones: title only)
+    for n in ctx.notes {
+        let icon = if n.is_passwords() { "dialog-password-symbolic" } else if n.secure { "changes-prevent-symbolic" } else { "text-x-generic-symbolic" };
+        out.push(
+            PaletteItem::new(&format!("note.{}", n.id), Kind::Note, &n.title(lang))
+                .subtitle(&n.preview(lang))
+                .kw(if n.secure { "" } else { &n.text })
+                .icon(Icon::Symbol(icon))
+                .act(ItemAction::OpenNote(n.id.clone())),
+        );
+    }
+    // linux: the Mac has these buttons in the notes tab; here they are also actions of the palette
+    out.push(
+        PaletteItem::new("action.newnote", Kind::Action, &tr("act_new_note", lang, &[]))
+            .kw("nota note notiz nueva nova neu 笔记 new")
+            .icon(Icon::Symbol("document-new-symbolic"))
+            .act(ItemAction::NewNote),
+    );
+    out.push(
+        PaletteItem::new("action.newpasswords", Kind::Action, &tr("notes_new_passwords", lang, &[]))
+            .kw("senha password passwort contraseña 密码 nota note notiz new nova")
+            .icon(Icon::Symbol("dialog-password-symbolic"))
+            .act(ItemAction::NewPasswordsNote),
+    );
     out.push(
         PaletteItem::new(
             "action.autostart",
@@ -456,6 +542,13 @@ fn other_commands(ctx: &PaletteContext, out: &mut Vec<PaletteItem>) {
         .kw("autostart login iniciar sistema start startup anmelden iniciar sesión 登录 启动")
         .icon(Icon::Symbol("system-run-symbolic"))
         .act(ItemAction::ToggleAutostart),
+    );
+    // the Mac opens its welcome tour from the menu; here it is an action of the palette
+    out.push(
+        PaletteItem::new("action.welcome", Kind::Action, &tr("act_welcome", lang, &[]))
+            .kw("welcome setup tour onboarding boas-vindas configurar configuração willkommen einrichtung bienvenida configuración 欢迎 设置")
+            .icon(Icon::Symbol("help-about-symbolic"))
+            .act(ItemAction::Command("app.welcome".into())),
     );
     if ctx.focus_running {
         out.push(
@@ -493,6 +586,19 @@ fn other_commands(ctx: &PaletteContext, out: &mut Vec<PaletteItem>) {
             .act(ItemAction::CopyUnixTimestamp),
     );
     out.push(
+        PaletteItem::new("action.checkupdates", Kind::Action, &tr("upd_check", lang, &[]))
+            .kw("update updates upgrade atualizar atualizacao atualizações aktualisieren actualizar actualización 更新 version versão")
+            .icon(Icon::Symbol("software-update-available-symbolic"))
+            .act(ItemAction::CheckUpdates),
+    );
+    out.push(
+        PaletteItem::new("action.monitor", Kind::Action, &tr("act_monitor", lang, &[]))
+            .subtitle(&tr("act_monitor_sub", lang, &[]))
+            .kw("sistema system cpu memória memory ram bateria battery rede network monitor")
+            .icon(Icon::Symbol("utilities-system-monitor-symbolic"))
+            .act(ItemAction::OpenMonitor),
+    );
+    out.push(
         PaletteItem::new("action.quit", Kind::Action, &tr("act_quit", lang, &[]))
             .kw("sair quit exit fechar close beenden salir 退出")
             .icon(Icon::Symbol("application-exit-symbolic"))
@@ -511,6 +617,7 @@ fn other_commands(ctx: &PaletteContext, out: &mut Vec<PaletteItem>) {
         }
         out.push(it);
     }
+    out
 }
 
 /// "focus 50": the Mac's "foco 50" with a number.
@@ -676,6 +783,7 @@ mod tests {
             scripts: &[],
             autostart_on: false,
             clip: Default::default(),
+            notes: &[],
             extra: &[],
         };
         results(&ctx, query, &|_| vec![])
@@ -754,6 +862,7 @@ mod tests {
             scripts: &[],
             autostart_on: false,
             clip: Default::default(),
+            notes: &[],
             extra: &[],
         };
         let out = results(&ctx, "appy", &|_| vec![]);
@@ -779,6 +888,7 @@ mod tests {
             scripts: &[],
             autostart_on: false,
             clip: Default::default(),
+            notes: &[],
             extra: &[],
         };
         let hit = |id: i64, t: &str| ClipHit { id, title: t.into(), text: t.into(), kind: ClipKind::Text };

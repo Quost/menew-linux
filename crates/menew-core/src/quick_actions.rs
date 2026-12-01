@@ -156,6 +156,15 @@ pub fn set_dark(desktop: Desktop, dark: bool) -> bool {
 // Keep awake
 // ---------------------------------------------------------------------------------------------
 
+/// Why keep awake could not start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AwakeError {
+    /// `systemd-inhibit` is not installed.
+    Missing,
+    /// It started and exited at once: logind refused the lock.
+    Refused,
+}
+
 /// Keeps the screen on with `systemd-inhibit` (logind), like the Mac's `IOPMAssertion`.
 #[derive(Default)]
 pub struct KeepAwake {
@@ -177,28 +186,28 @@ impl KeepAwake {
         }
     }
 
-    /// Turn it on for that many minutes (or until turned off). False when `systemd-inhibit` is missing.
-    pub fn start(&mut self, minutes: Option<u32>, now: f64, why: &str) -> bool {
+    /// Turn it on for that many minutes (or until turned off).
+    pub fn start(&mut self, minutes: Option<u32>, now: f64, why: &str) -> Result<(), AwakeError> {
         self.stop();
-        let child = Command::new("systemd-inhibit")
+        let mut child = Command::new("systemd-inhibit")
             .args(["--what=idle:sleep", "--who=Menew", &format!("--why={why}"), "--mode=block", "sleep", "infinity"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .spawn();
-        match child {
-            Ok(mut c) => {
-                // without logind it exits at once: give it a moment to fail
-                std::thread::sleep(std::time::Duration::from_millis(250));
-                if !matches!(c.try_wait(), Ok(None)) {
-                    return false;
-                }
-                self.child = Some(c);
-                self.until = minutes.map(|m| now + m as f64 * 60.0);
-                true
+            .spawn()
+            .map_err(|_| AwakeError::Missing)?;
+        // systemd-inhibit exits at once when logind refuses the lock (no session, a container...):
+        // give it a moment so Menew doesn't say it is on when nothing holds the lock
+        for _ in 0..10 {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+            if !matches!(child.try_wait(), Ok(None)) {
+                let _ = child.wait();
+                return Err(AwakeError::Refused);
             }
-            Err(_) => false,
         }
+        self.child = Some(child);
+        self.until = minutes.map(|m| now + m as f64 * 60.0);
+        Ok(())
     }
 
     pub fn stop(&mut self) {

@@ -38,45 +38,12 @@ pub struct Config {
     pub clipboard_auto_delete_days: u32,
     /// Read the text of copied images with tesseract (`clipboardOCR`, on by default).
     pub clipboard_ocr: bool,
-    /// While focusing: mute the microphone (off), keep the computer awake (on), pause the
-    /// clipboard (off), like the Mac's defaults.
-    pub focus_mute_mic: bool,
-    pub focus_keep_awake: bool,
-    pub focus_pause_clipboard: bool,
+    /// Check for updates by itself, every 24 hours (`SUEnableAutomaticChecks`, on by default like the Mac).
+    pub auto_update_check: bool,
+    /// Metrics shown in the tray Title and ToolTip, from `cpu cpuGraph ram net disk battery` (the Mac's `menuBarItems`). Empty (the default) samples nothing until the settings window of Phase 11 lets the user opt in.
+    pub monitor_tray_items: Vec<String>,
     /// Apps "Quit all apps" never closes (`neverQuit` on the Mac): desktop ids or program names.
     pub never_quit: Vec<String>,
-    /// Metrics shown next to the tray icon (`menuBarMetrics`): see `sysmon::TRAY_METRICS`.
-    pub tray_metrics: Vec<String>,
-    /// The features that can be turned off completely (`Module` on the Mac). With the clipboard
-    /// off, Menew does not even read it.
-    pub module_clipboard: bool,
-    pub module_actions: bool,
-    pub module_notes: bool,
-    /// `system` or a language code (`en`, `pt`, `de`, `es`, `zh`).
-    pub language: String,
-    /// Command ids on top of the Actions tab, in order (`actionFavorites`).
-    pub favorites: Vec<String>,
-    /// Check GitHub releases once a day (off until turned on, in the welcome tour or settings).
-    pub update_check: bool,
-    /// Unix time of the last update check.
-    pub update_checked_at: u64,
-    /// The welcome tour was seen.
-    pub welcome_done: bool,
-}
-
-/// The Mac's default favorites, with the Linux command ids.
-pub fn default_favorites() -> Vec<String> {
-    ["qa.mic", "qa.awake", "qa.dark", "cap.area", "cap.ocr", "qa.color", "qa.lock", "qa.plain"].iter().map(|s| s.to_string()).collect()
-}
-
-impl Config {
-    /// The language to use: the picked one, or the system's.
-    pub fn effective_language(&self) -> crate::i18n::Language {
-        match self.language.as_str() {
-            "" | "system" => crate::i18n::Language::detect(),
-            code => crate::i18n::Language::from_code(code),
-        }
-    }
 }
 
 impl Default for Config {
@@ -90,19 +57,9 @@ impl Default for Config {
             clipboard_max_items: crate::clip_item::DEFAULT_MAX_ITEMS,
             clipboard_auto_delete_days: 0,
             clipboard_ocr: true,
-            focus_mute_mic: false,
-            focus_keep_awake: true,
-            focus_pause_clipboard: false,
+            auto_update_check: true,
+            monitor_tray_items: Vec::new(),
             never_quit: vec![],
-            tray_metrics: vec![],
-            module_clipboard: true,
-            module_actions: true,
-            module_notes: true,
-            language: "system".into(),
-            favorites: default_favorites(),
-            update_check: false,
-            update_checked_at: 0,
-            welcome_done: false,
         }
     }
 }
@@ -152,11 +109,12 @@ impl Config {
 
     pub fn save_to(&self, path: &Path) -> std::io::Result<()> {
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
+            crate::private_fs::create_private_dir(parent)?;
         }
         let json = serde_json::to_string_pretty(self)
             .map_err(std::io::Error::other)?;
-        std::fs::write(path, json + "\n")
+        // atomic: a crash while writing never leaves a half-written config.json
+        crate::private_fs::write_private(path, (json + "\n").as_bytes())
     }
 }
 
@@ -191,6 +149,17 @@ mod tests {
         assert_eq!(Config::load_from(&path).paste_mode, PasteMode::Auto);
         std::fs::write(&path, r#"{"paste_mode": "copy-only"}"#).unwrap();
         assert_eq!(Config::load_from(&path).paste_mode, PasteMode::CopyOnly);
+    }
+
+    #[test]
+    fn auto_update_check_is_on_by_default_and_can_be_turned_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("c.json");
+        assert!(Config::default().auto_update_check);
+        std::fs::write(&path, r#"{"paste_mode": "auto"}"#).unwrap();
+        assert!(Config::load_from(&path).auto_update_check);
+        std::fs::write(&path, r#"{"auto_update_check": false}"#).unwrap();
+        assert!(!Config::load_from(&path).auto_update_check);
     }
 
     #[test]

@@ -21,8 +21,6 @@ pub struct PaletteState {
     pub clocks: Vec<Zone>,
     pub snippets: SnippetStore,
     pub queue: PasteQueue,
-    /// What a focus session turns on and off (set by the daemon: mute, keep awake, pause clipboard).
-    pub focus_hooks: Box<dyn menew_core::focus::FocusHooks>,
 }
 
 impl PaletteState {
@@ -36,7 +34,6 @@ impl PaletteState {
             clocks,
             snippets: SnippetStore::load_default(menew_core::current_language()),
             queue: PasteQueue::default(),
-            focus_hooks: Box::new(menew_core::focus::NoHooks),
         }
     }
 }
@@ -59,6 +56,8 @@ pub struct ClipHooks {
     pub expect_own: Rc<dyn Fn(String, bool)>,
     /// Read the text of the images that were not read yet.
     pub queue_ocr: Rc<dyn Fn()>,
+    /// "Check for Updates…": look for a new version, or show the one already found.
+    pub check_updates: Rc<dyn Fn()>,
 }
 
 impl ClipHooks {
@@ -70,26 +69,24 @@ impl ClipHooks {
             is_paused: Rc::new(|| false),
             expect_own: Rc::new(|_, _| {}),
             queue_ocr: Rc::new(|| {}),
+            check_updates: Rc::new(|| {}),
         }
     }
 }
 
 #[cfg(target_os = "linux")]
-pub mod annotate;
+pub mod snapshot;
+#[cfg(target_os = "linux")]
+pub mod notes_view;
+#[cfg(target_os = "linux")]
+pub mod screen;
+pub mod monitor_view;
+#[cfg(target_os = "linux")]
+pub use monitor_view::{MonitorWidget, MonitorWindow};
 #[cfg(target_os = "linux")]
 pub mod dialogs;
 #[cfg(target_os = "linux")]
-pub mod monitor;
-#[cfg(target_os = "linux")]
-pub mod notes;
-#[cfg(target_os = "linux")]
-pub mod popover;
-#[cfg(target_os = "linux")]
-pub mod settings;
-#[cfg(target_os = "linux")]
 pub mod welcome;
-#[cfg(target_os = "linux")]
-pub mod window;
 
 #[cfg(target_os = "linux")]
 pub mod palette {
@@ -105,7 +102,7 @@ pub mod palette {
     use menew_core::clip_item::{self, collapsed_preview, row_title, text_stats, ClipFilter};
     use menew_core::clip_policy::{self, own_key, PauseState};
     use menew_core::clip_smart::{self, SmartRun};
-    use menew_core::focus::EXTEND_MINUTES;
+    use menew_core::focus::{NoHooks, EXTEND_MINUTES};
     use menew_core::paste_queue::QueueEntry;
     use menew_core::snippets::{self, Snippet};
     use menew_core::{ClipKind, Config};
@@ -210,8 +207,6 @@ pub mod palette {
         /// Items of the other features for the text typed, and the runner of their commands (set by the daemon).
         extra_items: RefCell<Option<ExtraItems>>,
         command: RefCell<Option<CommandRunner>>,
-        /// The clipboard feature is on (Settings).
-        clipboard_enabled: Cell<bool>,
         /// Called when the palette opens (the daemon refreshes the quick action state).
         on_show: RefCell<Option<Rc<dyn Fn()>>>,
         /// Country of the locale, for the WhatsApp action.
@@ -229,9 +224,16 @@ pub mod palette {
         scrolled: gtk4::ScrolledWindow,
         preview: gtk4::Box,
         visible_snippets: Rc<RefCell<Vec<Snippet>>>,
+        /// The password notes of the Passwords filter (only their titles are ever in them).
+        visible_passwords: Rc<RefCell<Vec<menew_core::notes::Note>>>,
+        notes: Rc<crate::notes_view::NotesApp>,
+        screen: Rc<crate::screen::ScreenApp>,
+        monitor_win: Rc<RefCell<Option<Rc<crate::monitor_view::MonitorWindow>>>>,
         /// Set while the widgets are changed by code, so their handlers do not run.
         syncing: Cell<bool>,
         thumbs: RefCell<HashMap<String, gdk::Texture>>,
+        /// Demo mode (`--snapshot`): never reads the machine's apps, scripts or clipboard.
+        demo: bool,
     }
 
     /// Operation simulated by the `MENEW_TEST=1` hooks.
@@ -254,11 +256,33 @@ pub mod palette {
             .unwrap_or(0.0)
     }
 
+    /// Snapshot mode never unlocks anything.
+    struct NoAuth;
+    impl menew_core::notes::Authenticator for NoAuth {
+        fn authenticate(&self) -> menew_core::notes::Auth {
+            menew_core::notes::Auth::Denied
+        }
+    }
+
     impl PaletteWindow {
-        pub fn create(app: &adw::Application, db: ClipboardDatabase, state: SharedState, on_state: Rc<dyn Fn()>, hooks: ClipHooks) -> Rc<Self> {
+        pub fn create(app: &adw::Application, db: ClipboardDatabase, state: SharedState, on_state: Rc<dyn Fn()>, hooks: ClipHooks, notes: Rc<crate::notes_view::NotesApp>, screen: Rc<crate::screen::ScreenApp>) -> Rc<Self> {
+            Self::build(app, db, state, on_state, hooks, DesktopScanner::scan_all(), false, notes, screen)
+        }
+
+        /// Palette for `menew --snapshot`: fixed apps, no scripts folder, no clipboard read, no real data.
+        /// Its notes live in memory only (no keyring, nothing read from disk).
+        pub fn create_demo(app: &adw::Application, db: ClipboardDatabase, state: SharedState, apps: Vec<DesktopApp>) -> Rc<Self> {
+            let store = menew_core::notes::NotesStore::in_memory(Rc::new(menew_core::notes::MemoryVault::default()));
+            let notes = crate::notes_view::NotesApp::new(app, store, std::sync::Arc::new(NoAuth));
+            let screen = crate::screen::ScreenApp::inert(app);
+            Self::build(app, db, state, Rc::new(|| {}), ClipHooks::inert(), apps, true, notes, screen)
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        fn build(app: &adw::Application, db: ClipboardDatabase, state: SharedState, on_state: Rc<dyn Fn()>, hooks: ClipHooks, apps: Vec<DesktopApp>, demo: bool, notes: Rc<crate::notes_view::NotesApp>, screen: Rc<crate::screen::ScreenApp>) -> Rc<Self> {
             if let Some(display) = gdk::Display::default() {
                 let provider = gtk4::CssProvider::new();
-                provider.load_from_string(CSS);
+                provider.load_from_data(CSS);
                 gtk4::style_context_add_provider_for_display(
                     &display,
                     &provider,
@@ -395,6 +419,7 @@ pub mod palette {
             // Footer: current mode on the left, key hints on the right
             let footer = gtk4::Box::builder()
                 .orientation(gtk4::Orientation::Horizontal)
+                .spacing(12)
                 .margin_top(6)
                 .margin_bottom(8)
                 .margin_start(14)
@@ -407,6 +432,7 @@ pub mod palette {
             let hint_label = gtk4::Label::builder()
                 .halign(gtk4::Align::End)
                 .hexpand(true)
+                .ellipsize(gtk4::pango::EllipsizeMode::End)
                 .css_classes(["menew-footer"])
                 .build();
             footer.append(&mode_label);
@@ -464,7 +490,8 @@ pub mod palette {
                 mode_label,
                 hint_label,
                 mode: Cell::new(PaletteMode::Apps),
-                apps: Rc::new(RefCell::new(DesktopScanner::scan_all())),
+                apps: Rc::new(RefCell::new(apps)),
+                demo,
                 items,
                 visible_entries: Rc::new(RefCell::new(Vec::new())),
                 clip_text: RefCell::new(None),
@@ -475,7 +502,6 @@ pub mod palette {
                 extra_items: RefCell::new(None),
                 command: RefCell::new(None),
                 on_show: RefCell::new(None),
-                clipboard_enabled: Cell::new(true),
                 region: clip_smart::region_from_env(),
                 filter: Cell::new(ClipFilter::All),
                 chips_box,
@@ -488,6 +514,10 @@ pub mod palette {
                 scrolled,
                 preview,
                 visible_snippets: Rc::new(RefCell::new(Vec::new())),
+                visible_passwords: Rc::new(RefCell::new(Vec::new())),
+                notes,
+                screen,
+                monitor_win: Rc::new(RefCell::new(None)),
                 syncing: Cell::new(false),
                 thumbs: RefCell::new(HashMap::new()),
             });
@@ -500,6 +530,15 @@ pub mod palette {
             palette.init_events();
             palette.apply_mode_chrome();
             palette.refresh_list("");
+            {
+                // headless test sessions: the clipboard is set while a window of Menew is mapped
+                let weak = Rc::downgrade(&palette);
+                palette.screen.set_map_hook(Rc::new(move || {
+                    if let Some(p) = weak.upgrade() {
+                        p.test_mode_map_window();
+                    }
+                }));
+            }
 
             palette
         }
@@ -536,6 +575,12 @@ pub mod palette {
                     }
                     gdk::Key::Tab | gdk::Key::ISO_Left_Tab => {
                         self_key.set_mode(self_key.mode.get().toggled());
+                        glib::Propagation::Stop
+                    }
+                    gdk::Key::Return | gdk::Key::KP_Enter if alt && in_clipboard && self_key.filter.get() == ClipFilter::Passwords => {
+                        if let Some(i) = self_key.selected_index() {
+                            self_key.paste_password(i, true);
+                        }
                         glib::Propagation::Stop
                     }
                     gdk::Key::Return | gdk::Key::KP_Enter => {
@@ -644,7 +689,13 @@ pub mod palette {
                 }
             });
             let this = Rc::clone(self);
-            self.new_snippet_btn.connect_clicked(move |_| this.edit_snippet(None));
+            self.new_snippet_btn.connect_clicked(move |_| {
+                if this.filter.get() == ClipFilter::Passwords {
+                    this.notes.new_passwords();
+                } else {
+                    this.edit_snippet(None);
+                }
+            });
         }
 
         /// The daemon's items for the text typed (quick actions, notes, screenshots, windows).
@@ -657,24 +708,8 @@ pub mod palette {
             *self.command.borrow_mut() = Some(f);
         }
 
-        pub fn set_clipboard_enabled(&self, on: bool) {
-            self.clipboard_enabled.set(on);
-        }
-
-        /// Open in Apps mode with this text typed (the popover's search box).
-        pub fn show_with_text(self: &Rc<Self>, text: &str) {
-            self.show();
-            self.search_entry.set_text(text);
-            self.search_entry.set_position(-1);
-        }
-
         pub fn set_on_show(&self, f: Rc<dyn Fn()>) {
             *self.on_show.borrow_mut() = Some(f);
-        }
-
-        /// The clipboard text read when the palette opened (not when it carries a password hint).
-        pub fn clipboard_text_now(&self) -> Option<String> {
-            self.clip_text.borrow().clone()
         }
 
         /// The installed apps, as scanned when the palette last opened.
@@ -762,7 +797,14 @@ pub mod palette {
                 None => format!("{}  \u{b7}  {}", tr("queue_title", lang, &[]), tr("queue_hint", lang, &[])),
             };
             self.queue_text.set_label(&line);
-            self.new_snippet_btn.set_visible(clip && self.filter.get() == ClipFilter::Snippets);
+            let pw = self.filter.get() == ClipFilter::Passwords;
+            self.new_snippet_btn.set_visible(clip && (pw || self.filter.get() == ClipFilter::Snippets));
+            self.new_snippet_btn.set_tooltip_text(Some(&tr(if pw { "notes_new_passwords" } else { "snip_new" }, lang, &[])));
+            if clip {
+                let hint = if pw { tr("clip_hint_passwords", lang, &[]) } else { t("clipboard_hint").to_string() };
+                self.hint_label.set_label(&hint);
+                self.search_entry.set_placeholder_text(Some(&if pw { tr("clip_search_passwords", lang, &[]) } else { t("clipboard_placeholder").to_string() }));
+            }
             self.syncing.set(false);
         }
 
@@ -857,6 +899,7 @@ pub mod palette {
             self.items.borrow_mut().clear();
             self.visible_entries.borrow_mut().clear();
             self.visible_snippets.borrow_mut().clear();
+            self.visible_passwords.borrow_mut().clear();
             self.query_empty.set(query.trim().is_empty());
             *self.last_query.borrow_mut() = query.to_string();
 
@@ -869,6 +912,8 @@ pub mod palette {
             if total == 0 {
                 let text = if self.mode.get() == PaletteMode::Clipboard && self.filter.get() == ClipFilter::Snippets && query.trim().is_empty() {
                     tr("snip_none", current_language(), &[])
+                } else if self.mode.get() == PaletteMode::Clipboard && self.filter.get() == ClipFilter::Passwords && query.trim().is_empty() {
+                    tr("clip_none_passwords", current_language(), &[])
                 } else if self.mode.get() == PaletteMode::Clipboard && query.trim().is_empty() && self.filter.get() == ClipFilter::All {
                     t("clipboard_empty").to_string()
                 } else if self.mode.get() == PaletteMode::Clipboard {
@@ -911,13 +956,16 @@ pub mod palette {
         fn row_count(&self) -> usize {
             match self.mode.get() {
                 PaletteMode::Apps => self.items.borrow().len(),
-                PaletteMode::Clipboard => self.visible_entries.borrow().len() + self.visible_snippets.borrow().len(),
+                PaletteMode::Clipboard => self.visible_entries.borrow().len() + self.visible_snippets.borrow().len() + self.visible_passwords.borrow().len(),
             }
         }
 
         /// Scripts of the folder, re-read at most every 3 seconds (the palette asks on every key).
         fn scripts(&self) -> Vec<Script> {
             let mut cache = self.scripts.borrow_mut();
+            if self.demo {
+                return Vec::new();
+            }
             let stale = cache.0.map(|t| t.elapsed() > Duration::from_secs(3)).unwrap_or(true);
             if stale {
                 *cache = (Some(Instant::now()), script_commands::scan(&script_commands::folder()));
@@ -943,6 +991,7 @@ pub mod palette {
             let extra = self.extra_items.borrow().as_ref().map(|f| f(raw)).unwrap_or_default();
             let items = {
                 let state = self.state.borrow();
+                let notes_store = self.notes.store.borrow();
                 let apps = self.apps.borrow();
                 let ctx = PaletteContext {
                     lang,
@@ -962,8 +1011,8 @@ pub mod palette {
                         paused,
                         queue_on: state.queue.is_on(),
                         queue_len: state.queue.len(),
-                        disabled: !self.clipboard_enabled.get(),
                     },
+                    notes: &notes_store.notes,
                     extra: &extra,
                 };
                 let db = self.db.clone();
@@ -1015,6 +1064,26 @@ pub mod palette {
             let lang = current_language();
             let filter = self.filter.get();
 
+            // the password notes: only their titles, the content stays in the keyring
+            if filter == ClipFilter::Passwords {
+                let found: Vec<menew_core::notes::Note> = {
+                    let store = self.notes.store.borrow();
+                    menew_core::notes::password_notes(&store.notes, clean_query, lang).into_iter().cloned().collect()
+                };
+                for n in &found {
+                    let row = adw::ActionRow::builder()
+                        .title(glib::markup_escape_text(&n.title(lang)))
+                        .subtitle("\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}")
+                        .title_lines(1)
+                        .subtitle_lines(1)
+                        .icon_name("dialog-password-symbolic")
+                        .build();
+                    self.list_box.append(&row);
+                }
+                *self.visible_passwords.borrow_mut() = found;
+                return;
+            }
+
             // the snippets are not history entries: their own list
             if filter == ClipFilter::Snippets {
                 let found: Vec<Snippet> = self.state.borrow().snippets.matching(clean_query).into_iter().cloned().collect();
@@ -1025,8 +1094,8 @@ pub mod palette {
                         .title_lines(1)
                         .subtitle_lines(1)
                         .use_markup(false)
+                        .icon_name("insert-text-symbolic")
                         .build();
-                    row.add_prefix(&gtk4::Image::from_icon_name("insert-text-symbolic"));
                     self.list_box.append(&row);
                 }
                 *self.visible_snippets.borrow_mut() = found;
@@ -1132,6 +1201,12 @@ pub mod palette {
             };
             let Some(idx) = self.selected_index() else { return };
             let n_entries = self.visible_entries.borrow().len();
+            if self.filter.get() == ClipFilter::Passwords {
+                if idx < self.visible_passwords.borrow().len() {
+                    self.preview.append(&label(&tr("pw_row_hint", lang, &[]), true, 2));
+                }
+                return;
+            }
             if idx >= n_entries {
                 let snip = self.visible_snippets.borrow().get(idx - n_entries).cloned();
                 if let Some(s) = snip {
@@ -1204,7 +1279,7 @@ pub mod palette {
 
         /// Show (or switch an already visible palette) in the given mode.
         pub fn show_mode(self: &Rc<Self>, mode: PaletteMode) {
-            if mode == PaletteMode::Apps {
+            if mode == PaletteMode::Apps && !self.demo {
                 // Reload desktop files to catch newly installed apps
                 *self.apps.borrow_mut() = DesktopScanner::scan_all();
                 self.read_clipboard();
@@ -1329,7 +1404,12 @@ pub mod palette {
                 n.set_body(Some(b));
             }
             self.app.send_notification(Some(id), &n);
-            info!("Notification sent: {}{}", title, body.map(|b| format!(" / {b}")).unwrap_or_default());
+            // the title and body can hold copied text: only the id goes to the log, except in test sessions
+            if std::env::var("MENEW_TEST").map(|v| v == "1").unwrap_or(false) {
+                info!("Notification sent: {}{}", title, body.map(|b| format!(" / {b}")).unwrap_or_default());
+            } else {
+                info!("Notification sent: {id}");
+            }
         }
 
         pub fn copied(&self, text: &str) {
@@ -1370,10 +1450,24 @@ pub mod palette {
                     }
                 }
                 ItemAction::PasteSnippet(id) => self.paste_snippet(&id, true),
+                ItemAction::OpenNote(id) => self.notes.open(&id),
+                ItemAction::NewNote => {
+                    self.notes.new_note();
+                }
+                ItemAction::NewPasswordsNote => {
+                    self.notes.new_passwords();
+                }
+                ItemAction::OpenMonitor => self.open_monitor(),
                 ItemAction::PauseClipboard(m) => self.pause_clipboard(m),
                 ItemAction::ResumeClipboard => self.resume_clipboard(),
                 ItemAction::ToggleQueue => self.toggle_queue(),
                 ItemAction::PasteNext => self.paste_next(),
+                ItemAction::Capture => self.screen.capture(crate::screen::Purpose::Edit, true),
+                ItemAction::CaptureFull => self.screen.capture(crate::screen::Purpose::Edit, false),
+                ItemAction::CaptureText => self.screen.capture(crate::screen::Purpose::Text, true),
+                ItemAction::QrScan => self.screen.capture(crate::screen::Purpose::Qr, true),
+                ItemAction::QrShow(text) => self.screen.show_qr(text, false),
+                ItemAction::QrWifi => self.screen.show_qr(None, true),
                 ItemAction::TransformCopy { transform, text } => match transform.apply(&text, lang) {
                     None => self.notify("menew-text", transform.failure(lang), None),
                     Some(result) if transform.is_info() => self.notify("menew-text", &result, None),
@@ -1418,19 +1512,12 @@ pub mod palette {
                     }
                 }
                 ItemAction::FocusStart(minutes) => {
-                    {
-                        let st = &mut *self.state.borrow_mut();
-                        st.focus.start(minutes, now_secs(), st.focus_hooks.as_mut());
-                    }
+                    self.state.borrow_mut().focus.start(minutes, now_secs(), &mut NoHooks);
                     self.notify("menew-focus", &tr("toast_focus_started", lang, &[&minutes.to_string()]), None);
                     self.state_changed();
                 }
                 ItemAction::FocusStop => {
-                    let stopped = {
-                        let st = &mut *self.state.borrow_mut();
-                        st.focus.stop(st.focus_hooks.as_mut())
-                    };
-                    if stopped {
+                    if self.state.borrow_mut().focus.stop(&mut NoHooks) {
                         self.notify("menew-focus", &tr("focus_stopped", lang, &[]), None);
                         self.state_changed();
                     }
@@ -1466,6 +1553,7 @@ pub mod palette {
                 ItemAction::GenerateUuid => self.copied(&dev_tools::uuid_v4()),
                 ItemAction::CopyUnixTimestamp => self.copied(&dev_tools::now_secs().to_string()),
                 ItemAction::Quit => self.app.quit(),
+                ItemAction::CheckUpdates => (self.hooks.check_updates)(),
                 ItemAction::Command(c) => {
                     let f = self.command.borrow().clone();
                     match f {
@@ -1551,6 +1639,8 @@ pub mod palette {
             let snippet = self.visible_snippets.borrow().get(index.wrapping_sub(n)).cloned();
             if let Some(s) = snippet {
                 self.paste_snippet(&s.id, true);
+            } else if self.filter.get() == ClipFilter::Passwords {
+                self.paste_password(index, false);
             }
         }
 
@@ -1838,6 +1928,10 @@ pub mod palette {
                     self.hide();
                     self.copied(text);
                 }
+                SmartRun::ShowQr(text) => {
+                    self.hide();
+                    self.screen.show_qr(Some(text.clone()), false);
+                }
             }
         }
 
@@ -1982,6 +2076,56 @@ pub mod palette {
 
         /// Paste a snippet (or only copy it): ask its `{input:}` fields, fill in the variables, put it
         /// on the clipboard without keeping it in the history, and move the cursor to `{cursor}`.
+        /// Open the system monitor window (created on first use; it samples only while visible).
+        pub fn open_monitor(&self) {
+            let win = Rc::clone(self.monitor_win.borrow_mut().get_or_insert_with(|| {
+                crate::monitor_view::MonitorWindow::new(&self.app, menew_core::current_language())
+            }));
+            info!("Monitor window presented");
+            win.show();
+        }
+
+        /// Test hook: hide the monitor window (its sampling stops).
+        pub fn close_monitor(&self) {
+            if let Some(win) = self.monitor_win.borrow().as_ref() {
+                win.window.set_visible(false);
+            }
+        }
+
+        pub fn notes(&self) -> &Rc<crate::notes_view::NotesApp> {
+            &self.notes
+        }
+
+        /// The screen: capture, annotation editor, text from the screen and QR codes.
+        pub fn screen(&self) -> &Rc<crate::screen::ScreenApp> {
+            &self.screen
+        }
+
+        /// The password (or username) of the `index`-th row of the Passwords filter: asks the user, puts it on the
+        /// clipboard as a confidential value (cleared after 30 s) and pastes it into the previous app.
+        fn paste_password(self: &Rc<Self>, index: usize, username: bool) {
+            let id = self.visible_passwords.borrow().get(index).map(|n| n.id.clone());
+            let Some(id) = id else { return };
+            let this = Rc::clone(self);
+            self.notes.copy_password_field(&id, username, move |res| {
+                if res == Some(true) {
+                    this.finish_paste(0, menew_core::paste::FOCUS_DELAY_MS);
+                }
+            });
+        }
+
+        /// Test hook (`MENEW_TEST=1 menew __password-paste <index> <password|username>`): Enter or Alt+Enter on the
+        /// `index`-th row of the Passwords filter (shown first).
+        pub fn test_password_paste(self: &Rc<Self>, index: usize, username: bool) -> bool {
+            self.show_mode(PaletteMode::Clipboard);
+            self.set_filter(ClipFilter::Passwords);
+            let exists = index < self.visible_passwords.borrow().len();
+            if exists {
+                self.paste_password(index, username);
+            }
+            exists
+        }
+
         fn paste_snippet(self: &Rc<Self>, id: &str, paste: bool) {
             let Some(snip) = self.state.borrow().snippets.find(id).cloned() else { return };
             let fields = snippets::fields_in(&snip.text);
@@ -2115,7 +2259,8 @@ pub mod palette {
             let lang = current_language();
             let entries = self.visible_entries.borrow().clone();
             let snippets = self.visible_snippets.borrow().clone();
-            info!("Test hook: clipboard view filter={} query={:?} -> {} entries", self.filter.get().id(), query, entries.len() + snippets.len());
+            let passwords = self.visible_passwords.borrow().clone();
+            info!("Test hook: clipboard view filter={} query={:?} -> {} entries", self.filter.get().id(), query, entries.len() + snippets.len() + passwords.len());
             for (i, e) in entries.iter().enumerate().take(20) {
                 info!(
                     "Test hook: clip[{}] [{}] {} | pinned={} | source={} | ocr={}",
@@ -2129,6 +2274,9 @@ pub mod palette {
             }
             for (i, s) in snippets.iter().enumerate().take(20) {
                 info!("Test hook: snippet[{}] {} | {}", i, s.title, collapsed_preview(&s.text));
+            }
+            for (i, n) in passwords.iter().enumerate().take(20) {
+                info!("Test hook: password[{}] {}", i, n.title(lang));
             }
         }
 
@@ -2179,6 +2327,50 @@ pub mod palette {
                 self.activate_index(index);
             }
             exists
+        }
+
+        /// `--snapshot`: show the Apps list for `text`, with `clip` as the copied text (never the real clipboard).
+        pub fn demo_apps(self: &Rc<Self>, text: &str, clip: Option<&str>) {
+            self.show_mode(PaletteMode::Apps);
+            *self.clip_text.borrow_mut() = clip.map(str::to_string);
+            self.search_entry.set_text(text);
+            self.refresh_list(text);
+            if !self.items.borrow().is_empty() {
+                if let Some(row) = self.list_box.row_at_index(0) {
+                    self.list_box.select_row(Some(&row));
+                }
+            }
+        }
+
+        /// `--snapshot`: show the clipboard list with that filter and the first row selected.
+        pub fn demo_clipboard(self: &Rc<Self>, filter: ClipFilter, query: &str) {
+            self.show_mode(PaletteMode::Clipboard);
+            self.search_entry.set_text(query);
+            self.set_filter(filter);
+            self.refresh_list(query);
+            if let Some(row) = self.list_box.row_at_index(0) {
+                self.list_box.select_row(Some(&row));
+            }
+        }
+
+        /// `--snapshot`: draw the palette card (with a soft shadow and a transparent margin) to a PNG.
+        pub fn capture_png(&self, path: &std::path::Path) -> Result<(), String> {
+            use gtk4::{graphene, gsk};
+            let child = self.window.content().ok_or("no content")?;
+            let (w, h) = (child.width() as f32, child.height() as f32);
+            if w < 1.0 || h < 1.0 {
+                return Err("the palette has no size yet".into());
+            }
+            let margin = 32.0_f32;
+            let snap = gtk4::Snapshot::new();
+            let card = gsk::RoundedRect::from_rect(graphene::Rect::new(margin, margin, w, h), 14.0);
+            snap.append_outset_shadow(&card, &gdk::RGBA::new(0.0, 0.0, 0.0, 0.30), 0.0, 8.0, 0.0, 24.0);
+            snap.translate(&graphene::Point::new(margin, margin));
+            gtk4::WidgetPaintable::new(Some(&child)).snapshot(&snap, w as f64, h as f64);
+            let node = snap.to_node().ok_or("nothing was drawn")?;
+            let renderer = self.window.native().and_then(|n| n.renderer()).ok_or("no renderer")?;
+            let texture = renderer.render_texture(&node, Some(&graphene::Rect::new(0.0, 0.0, w + 2.0 * margin, h + 2.0 * margin)));
+            texture.save_to_png(path).map_err(|e| e.to_string())
         }
 
         /// Headless test sessions only let a client with a mapped window set the selection: with `MENEW_TEST=1`
