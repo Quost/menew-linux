@@ -1146,7 +1146,7 @@ pub mod palette {
                 }
                 ClipKind::File => {
                     let first = clip_item::file_paths(e).first().map(|p| p.to_string()).unwrap_or_default();
-                    let (ctype, _) = gio::content_type_guess(Some(first.as_str()), &[]);
+                    let (ctype, _) = gio::content_type_guess(Some(first.as_str()), None::<&[u8]>);
                     let img = if std::path::Path::new(&first).is_dir() {
                         gtk4::Image::from_icon_name("folder")
                     } else {
