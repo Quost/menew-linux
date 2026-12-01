@@ -37,7 +37,8 @@ pub enum PortalShortcutStatus {
 #[cfg(target_os = "linux")]
 mod linux_impl {
     use super::*;
-    use ashpd::desktop::global_shortcuts::{CreateSessionOptions, GlobalShortcuts, NewShortcut, BindShortcutsOptions};
+    use ashpd::desktop::global_shortcuts::{GlobalShortcuts, NewShortcut, BindShortcutsOptions};
+    use ashpd::desktop::session::CreateSessionOptions;
     use futures_util::StreamExt;
 
     pub async fn register_and_listen(
