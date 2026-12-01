@@ -2,7 +2,7 @@
 # Phase 5 checks (images, files, filters, pause, smart actions, snippets, paste queue, OCR).
 # Sourced by gnome.sh and kde.sh after lib.sh.
 
-db_sql() { sqlite3 "$MENEW_DB_PATH" "$1" 2>/dev/null; }
+db_sql() { sqlite3 -cmd '.timeout 5000' "$MENEW_DB_PATH" "$1" 2>/dev/null; }
 images_dir() { echo "${MENEW_DB_PATH%.db}.images"; }
 count_kind() { db_sql "SELECT COUNT(*) FROM clipboard_entries WHERE kind='$1'"; }
 
