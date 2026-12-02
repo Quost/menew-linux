@@ -2055,12 +2055,19 @@ pub mod palette {
                     self.notify("menew-queue", &tr("queue_done", lang, &[]), None);
                 }
                 self.queue_changed();
+                // The queue action can be selected from the palette itself. Return focus to
+                // the previous app before sending Ctrl+V, then give GTK/Wayland time to publish
+                // the new clipboard contents to the compositor.
+                if self.window.is_visible() {
+                    self.hide();
+                }
                 let mode = Config::load().paste_mode;
                 match decide_paste(mode, menew_core::paste::uinput_writable()) {
                     PasteAction::NotifyOnly => self.notify("menew-queue-next", &tr("queue_ready", lang, &[]), None),
                     PasteAction::InjectCtrlV => {
                         let this = Rc::clone(self);
                         glib::spawn_future_local(async move {
+                            glib::timeout_future(Duration::from_millis(menew_core::paste::FOCUS_DELAY_MS)).await;
                             let result = gio::spawn_blocking(menew_core::paste::inject_ctrl_v).await;
                             if !matches!(result, Ok(Ok(()))) {
                                 this.notify("menew-queue-next", &tr("queue_ready", lang, &[]), None);
