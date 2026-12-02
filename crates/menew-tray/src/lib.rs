@@ -6,6 +6,8 @@ pub enum TrayCommand {
     OpenPalette,
     OpenClipboard,
     OpenMonitor,
+    /// Open the settings window.
+    OpenSettings,
     /// Delete every unpinned clipboard entry.
     ClearHistory,
     /// Pause the clipboard capture until resumed, or resume it.
@@ -119,6 +121,7 @@ mod linux_impl {
             let tx_open = self.tx.clone();
             let tx_clip = self.tx.clone();
             let tx_mon = self.tx.clone();
+            let tx_settings = self.tx.clone();
             let tx_clear = self.tx.clone();
             let tx_pause = self.tx.clone();
             let tx_next = self.tx.clone();
@@ -170,6 +173,15 @@ mod linux_impl {
                     activate: Box::new(move |_| {
                         info!("Tray: System Monitor requested");
                         let _ = tx_mon.send(TrayCommand::OpenMonitor);
+                    }),
+                    ..Default::default()
+                }
+                .into(),
+                StandardItem {
+                    label: menew_core::t("settings_title").to_string(),
+                    activate: Box::new(move |_| {
+                        info!("Tray: settings requested");
+                        let _ = tx_settings.send(TrayCommand::OpenSettings);
                     }),
                     ..Default::default()
                 }

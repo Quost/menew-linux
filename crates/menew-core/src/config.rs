@@ -40,10 +40,13 @@ pub struct Config {
     pub clipboard_ocr: bool,
     /// Check for updates by itself, every 24 hours (`SUEnableAutomaticChecks`, on by default like the Mac).
     pub auto_update_check: bool,
-    /// Metrics shown in the tray Title and ToolTip, from `cpu cpuGraph ram net disk battery` (the Mac's `menuBarItems`). Empty (the default) samples nothing until the settings window of Phase 11 lets the user opt in.
+    /// Metrics shown in the tray Title and ToolTip, from `cpu cpuGraph ram net disk battery` (the Mac's `menuBarItems`). Empty (the default) samples nothing until the user turns the metrics on in `menew settings`.
     pub monitor_tray_items: Vec<String>,
     /// Apps "Quit all apps" never closes (`neverQuit` on the Mac): desktop ids or program names.
     pub never_quit: Vec<String>,
+    /// The interface language: `en`, `pt`, `de`, `es` or `zh`. `None` follows the desktop (the Mac's
+    /// "System" choice), which is also what an unknown value means.
+    pub language: Option<String>,
 }
 
 impl Default for Config {
@@ -60,6 +63,7 @@ impl Default for Config {
             auto_update_check: true,
             monitor_tray_items: Vec::new(),
             never_quit: vec![],
+            language: None,
         }
     }
 }
@@ -105,6 +109,11 @@ impl Config {
 
     pub fn load() -> Self {
         Self::load_from(&Self::default_path())
+    }
+
+    /// Write the file the daemon reads at startup (`~/.config/menew/config.json`).
+    pub fn save(&self) -> std::io::Result<()> {
+        self.save_to(&Self::default_path())
     }
 
     pub fn save_to(&self, path: &Path) -> std::io::Result<()> {
@@ -160,6 +169,18 @@ mod tests {
         assert!(Config::load_from(&path).auto_update_check);
         std::fs::write(&path, r#"{"auto_update_check": false}"#).unwrap();
         assert!(!Config::load_from(&path).auto_update_check);
+    }
+
+    #[test]
+    fn language_is_saved_and_missing_means_follow_the_desktop() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = Config::path_in(dir.path());
+        assert_eq!(Config::default().language, None);
+        let cfg = Config { language: Some("pt".into()), ..Config::default() };
+        cfg.save_to(&path).unwrap();
+        assert_eq!(Config::load_from(&path).language.as_deref(), Some("pt"));
+        std::fs::write(&path, r#"{"paste_mode": "auto"}"#).unwrap();
+        assert_eq!(Config::load_from(&path).language, None);
     }
 
     #[test]

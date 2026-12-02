@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Screenshots work on GNOME again.** GNOME 45 to 47 refuse a silent capture from a background app (they want to ask for the "screenshot" permission in a dialog only the app in front can show), so Menew answered "the portal refused" and saved nothing. On GNOME every capture now goes through the system picker, which needs no permission; on KDE the silent capture is still tried first and the picker is the fallback. This fixes the screenshot, "copy text from the screen" and the QR scan there.
+- **Settings window** (`menew settings`, the palette and the tray): interface language (system or one of the five), start at login, welcome and update check, the clipboard options (paste mode, entries kept, auto delete, OCR, ignored apps) and the tray metrics, instead of editing `config.json` by hand. The language, the clipboard options and the tray metrics are read at startup, so they apply the next time Menew starts.
+
 ## 0.1.0-alpha.3
 
 **Early preview for testers.** Menew now sets itself up: install the .deb, open Menew from the app grid and a welcome window shows what it did. Quick actions and window snapping join the palette. If you have 0.1.0-alpha.1 or alpha.2, Menew offers this update by itself.

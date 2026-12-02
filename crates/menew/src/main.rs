@@ -64,6 +64,8 @@ enum Action {
     ClipboardView(String, String),
     /// Open the notes window.
     ShowNotes,
+    /// `menew settings`: the settings window (also the palette and the tray).
+    ShowSettings,
     /// Test hooks: create a note (`text`, `secure` or `passwords`, then the text), open one by id, or paste the
     /// password or username of a row of the Passwords filter.
     NotesCreate(String, String),
@@ -130,6 +132,8 @@ fn decide(args: &[String], is_remote: bool, test_mode: bool) -> Action {
         Action::ShowClipboard
     } else if args.iter().any(|a| a == "notes") {
         Action::ShowNotes
+    } else if args.iter().any(|a| a == "settings") {
+        Action::ShowSettings
     } else if args.iter().any(|a| a == "capture-full") {
         Action::CaptureFull
     } else if args.iter().any(|a| a == "capture-text") {
@@ -260,10 +264,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     info!("Starting Menew Linux");
 
-    // Language detection
-    let detected_lang = Language::detect();
-    set_language(detected_lang);
-    info!("Language set to: {:?}", detected_lang);
+    // The language chosen in the settings window, else the one of the desktop
+    let chosen_lang = menew_core::Config::load().language.as_deref().map(Language::from_code).unwrap_or_else(Language::detect);
+    set_language(chosen_lang);
+    info!("Language set to: {:?}", chosen_lang);
 
     #[cfg(target_os = "linux")]
     {
@@ -371,6 +375,7 @@ fn run_gtk_app(args: Vec<String>) {
 
     let commands_cell: Rc<RefCell<Option<Rc<commands::Commands>>>> = Rc::new(RefCell::new(None));
     let setup_cell: Rc<RefCell<Option<Rc<setup::Setup>>>> = Rc::new(RefCell::new(None));
+    let settings_cell: Rc<RefCell<Option<Rc<menew_ui::settings::SettingsWindow>>>> = Rc::new(RefCell::new(None));
     let test_mode_env = std::env::var("MENEW_TEST").map(|v| v == "1").unwrap_or(false);
 
     // connect_startup is guaranteed to execute ONLY on the primary instance
@@ -380,6 +385,7 @@ fn run_gtk_app(args: Vec<String>) {
     let rt_startup = Arc::clone(&rt);
     let w_startup = Rc::clone(&watcher_cell);
     let s_startup = Rc::clone(&setup_cell);
+    let set_startup = Rc::clone(&settings_cell);
     app.connect_startup(move |application| {
         info!("GApplication startup: primary instance initializing background services");
 
@@ -473,6 +479,25 @@ fn run_gtk_app(args: Vec<String>) {
         let vault: Rc<dyn menew_core::notes::Vault> = Rc::new(menew_clipboard::secrets::SecretServiceVault);
         let notes_store = menew_core::notes::NotesStore::load_default(vault);
         let notes = menew_ui::notes_view::NotesApp::new(application, notes_store, Arc::new(menew_clipboard::secrets::PolkitAuthenticator));
+        // the settings window: config.json with a way to change it, plus the welcome and the update check
+        let settings = menew_ui::settings::SettingsWindow::new(
+            application,
+            menew_ui::settings::SettingsHooks {
+                show_welcome: {
+                    let s = Rc::clone(&setup);
+                    Rc::new(move || s.show_welcome(false))
+                },
+                check_updates: {
+                    let u = Rc::clone(&updater);
+                    Rc::new(move || u.check_manual())
+                },
+                set_auto_update: {
+                    let u = Rc::clone(&updater);
+                    Rc::new(move |on| u.set_auto(on))
+                },
+            },
+        );
+        *set_startup.borrow_mut() = Some(Rc::clone(&settings));
         // the screen: the system takes the capture (screenshot portal), the answer comes back to the GTK thread
         let rt_portal = Arc::clone(&rt_startup);
         let portal: menew_ui::screen::Portal = Rc::new(move |interactive, done| {
@@ -511,6 +536,17 @@ fn run_gtk_app(args: Vec<String>) {
             }));
             let p = Rc::clone(&palette);
             setup.set_open_menew(Rc::new(move || p.show()));
+        }
+        // the palette's Settings item and `menew run app.settings`
+        {
+            let s = Rc::clone(&settings);
+            cmds.add_runner(Rc::new(move |c: &str| {
+                if c != "app.settings" {
+                    return false;
+                }
+                s.show();
+                true
+            }));
         }
         *c_startup.borrow_mut() = Some(Rc::clone(&cmds));
         let db_tray = db.clone();
@@ -638,12 +674,18 @@ fn run_gtk_app(args: Vec<String>) {
         let tray_ctl = Rc::clone(&control);
         let app_handle = application.clone();
         let upd_tray = Rc::clone(&updater);
+        let set_tray = Rc::clone(&set_startup);
         glib::MainContext::default().spawn_local(async move {
             while let Some(cmd) = tray_rx.recv().await {
                 match cmd {
                     TrayCommand::OpenPalette => p_tray.toggle(),
                     TrayCommand::OpenClipboard => p_tray.show_mode(PaletteMode::Clipboard),
                     TrayCommand::OpenMonitor => p_tray.open_monitor(),
+                    TrayCommand::OpenSettings => {
+                        if let Some(s) = set_tray.borrow().as_ref() {
+                            s.show();
+                        }
+                    }
                     TrayCommand::ClearHistory => match db_tray.clear_unpinned() {
                         Ok(n) => info!("Tray: cleared {} unpinned clipboard entries", n),
                         Err(e) => warn!("Tray: failed to clear clipboard history: {}", e),
@@ -699,6 +741,7 @@ fn run_gtk_app(args: Vec<String>) {
     let app_cmd = app.clone();
     let upd_cmd = Rc::clone(&updater_cell);
     let s_cmd = Rc::clone(&setup_cell);
+    let set_cmd = Rc::clone(&settings_cell);
     app.connect_command_line(move |_application, cmd_line| {
         let cmd_args: Vec<String> = cmd_line
             .arguments()
@@ -785,6 +828,11 @@ fn run_gtk_app(args: Vec<String>) {
             Action::ShowNotes => {
                 if let Some(palette) = p_cmd.borrow().as_ref() {
                     palette.notes().show();
+                }
+            }
+            Action::ShowSettings => {
+                if let Some(s) = set_cmd.borrow().as_ref() {
+                    s.show();
                 }
             }
             Action::NotesCreate(kind, text) => {

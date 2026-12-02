@@ -14,7 +14,7 @@ In a table cell `-` is "nothing / none" and lists are joined with `¶`. Cells ne
 
 | Part | Mac (Sparkle) | Linux |
 |---|---|---|
-| Automatic check | On by default (`SUEnableAutomaticChecks`), toggle in Settings, `automaticallyChecksForUpdates` | On by default, `auto_update_check` in `config.json` and a checkmark item in the tray (the settings window comes in Phase 11) |
+| Automatic check | On by default (`SUEnableAutomaticChecks`), toggle in Settings, `automaticallyChecksForUpdates` | On by default, `auto_update_check` in `config.json`, a checkmark item in the tray and the settings window |
 | Interval | `SUScheduledCheckInterval` 86400 s | 86400 s (`AUTO_CHECK_INTERVAL_SECS`), first check 300 s after the daemon starts (`STARTUP_CHECK_DELAY_SECS`) |
 | Discreet reminder | "Gentle reminders": `standardUserDriverShouldHandleShowingScheduledUpdate` returns false, a dot on the icon, no window | A scheduled check never opens a window and never notifies: the tray icon gets the "needs attention" status with an overlay icon and the menu gets "Update available: X" |
 | Manual check | "Check for Updates…" opens the window or says up to date | "Check for Updates…" in the tray and the palette: window if found, a notification "Menew is up to date" or "Could not check for updates" otherwise; if an update is already pending it opens its window |

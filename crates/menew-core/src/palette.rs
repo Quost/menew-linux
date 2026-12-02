@@ -543,6 +543,12 @@ fn commands(ctx: &PaletteContext) -> Vec<PaletteItem> {
         .icon(Icon::Symbol("system-run-symbolic"))
         .act(ItemAction::ToggleAutostart),
     );
+    out.push(
+        PaletteItem::new("action.settings", Kind::Action, &tr("settings_title", lang, &[]))
+            .kw("settings configurar configuração preferências preferences einstellungen ajustes config 设置")
+            .icon(Icon::Symbol("emblem-system-symbolic"))
+            .act(ItemAction::Command("app.settings".into())),
+    );
     // the Mac opens its welcome tour from the menu; here it is an action of the palette
     out.push(
         PaletteItem::new("action.welcome", Kind::Action, &tr("act_welcome", lang, &[]))
