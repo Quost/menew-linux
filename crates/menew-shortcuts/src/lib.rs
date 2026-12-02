@@ -37,7 +37,7 @@ pub enum PortalShortcutStatus {
 #[cfg(target_os = "linux")]
 mod linux_impl {
     use super::*;
-    use ashpd::desktop::global_shortcuts::{GlobalShortcuts, NewShortcut};
+    use ashpd::desktop::global_shortcuts::{GlobalShortcuts, NewShortcut, BindShortcutsOptions};
     use futures_util::StreamExt;
 
     pub async fn register_and_listen(
@@ -54,7 +54,7 @@ mod linux_impl {
             }
         };
 
-        let session = match global_shortcuts.create_session().await {
+        let session = match global_shortcuts.create_session(Default::default()).await {
             Ok(s) => s,
             Err(e) => {
                 let err_msg = format!("Failed to create GlobalShortcuts session: {}", e);
@@ -94,7 +94,7 @@ mod linux_impl {
             all.push(NewShortcut::new(id, menew_core::strings::tr(key, lang, &[])).preferred_trigger(Some(trigger)));
         }
         let response = match global_shortcuts
-            .bind_shortcuts(&session, &all, Default::default())
+            .bind_shortcuts(&session, &all, None, BindShortcutsOptions::default())
             .await
         {
             Ok(r) => match r.response() {

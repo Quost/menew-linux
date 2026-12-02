@@ -96,7 +96,10 @@ mod linux {
     pub async fn screenshot(interactive: bool) -> Result<PathBuf, String> {
         let req = Screenshot::request().interactive(interactive).modal(true).send().await.map_err(|e| e.to_string())?;
         let shot = req.response().map_err(|e| e.to_string())?;
-        shot.uri().to_file_path().map_err(|_| format!("not a local file: {}", shot.uri()))
+        url::Url::parse(&shot.uri().to_string())
+            .map_err(|e| format!("invalid screenshot URI: {e}"))?
+            .to_file_path()
+            .map_err(|_| format!("not a local file: {}", shot.uri()))
     }
 
     /// The color under the pointer, as `#RRGGBB`.
