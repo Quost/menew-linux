@@ -924,7 +924,7 @@ fn run_gtk_app(args: Vec<String>) {
                 }
             }
         }
-        0
+        0.into()
     });
 
     // Stop the wl-paste watcher when the primary instance shuts down
