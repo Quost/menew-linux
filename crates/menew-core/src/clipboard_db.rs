@@ -1,6 +1,6 @@
 use crate::clip_item::ClipFilter;
 use crate::search::fold;
-use rusqlite::{params, Connection, OptionalExtension, Result, Row};
+use rusqlite::{params, Connection, OptionalExtension, Result, Row, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -85,6 +85,135 @@ fn read_entry(row: &Row) -> Result<ClipboardEntry> {
     })
 }
 
+/// The schema this build writes, kept in `PRAGMA user_version`. 0 is every database made before the
+/// versioning, whatever columns it has; each step of [`migrate`] brings it one version up.
+pub const SCHEMA_VERSION: i64 = 2;
+
+/// The key of the dedupe index: a hash of the text, so the index does not hold copies of texts of up to 20 MB.
+fn content_hash(text: &str) -> String {
+    crate::sha256::sha256_hex_prefix(text.as_bytes(), 16)
+}
+
+fn user_version(conn: &Connection) -> Result<i64> {
+    conn.query_row("PRAGMA user_version", [], |r| r.get(0))
+}
+
+fn has_entries_table(conn: &Connection) -> Result<bool> {
+    conn.query_row("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'clipboard_entries'", [], |r| r.get::<_, i64>(0))
+        .map(|n| n > 0)
+}
+
+fn columns(conn: &Connection) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare("PRAGMA table_info(clipboard_entries)")?;
+    let rows = stmt.query_map([], |r| r.get::<_, String>(1))?;
+    rows.collect()
+}
+
+/// The copy made before a database is migrated: `clipboard.db.v<old version>.bak`, next to it.
+pub fn backup_path(db: &Path, version: i64) -> PathBuf {
+    let mut name = db.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    name.push(format!(".v{version}.bak"));
+    db.with_file_name(name)
+}
+
+/// Bring the database to [`SCHEMA_VERSION`]: a copy of the file first (when it already has the table),
+/// then every step in one transaction, so a failure leaves the database as it was. A database written by
+/// a newer Menew (the user went back to this one) is left alone: its schema has our columns.
+fn migrate(conn: &mut Connection, path: Option<&Path>) -> Result<()> {
+    if user_version(conn)? < SCHEMA_VERSION {
+        if let Some(path) = path {
+            if has_entries_table(conn)? {
+                backup(conn, path, user_version(conn)?)?;
+            }
+        }
+        // IMMEDIATE: a second process (the clipboard watcher) waits instead of migrating at the same time
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let version = user_version(&tx)?;
+        if version < 1 {
+            migrate_to_1(&tx)?;
+        }
+        if version < 2 {
+            migrate_to_2(&tx)?;
+        }
+        if version < SCHEMA_VERSION {
+            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        }
+        tx.commit()?;
+    }
+    // rows saved by an older Menew after a downgrade have no hash yet
+    fill_content_hashes(conn)
+}
+
+/// A consistent copy of the database (`VACUUM INTO` reads it in one transaction), private like the original.
+fn backup(conn: &Connection, path: &Path, version: i64) -> Result<()> {
+    let target = backup_path(path, version);
+    let Some(target_str) = target.to_str().map(str::to_owned) else {
+        return Err(rusqlite::Error::InvalidPath(target));
+    };
+    // VACUUM INTO wants a missing or empty file: a copy left by an earlier attempt is replaced
+    let _ = std::fs::remove_file(&target);
+    crate::private_fs::ensure_private_file(&target).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+    conn.execute("VACUUM INTO ?1", params![target_str])?;
+    Ok(())
+}
+
+/// Version 1: the schema of the versions before the versioning (the first alphas had no image, file,
+/// OCR or source app columns).
+fn migrate_to_1(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS clipboard_entries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            content_type TEXT NOT NULL DEFAULT 'text/plain',
+            text_content TEXT NOT NULL,
+            char_count INTEGER NOT NULL,
+            is_pinned INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_clipboard_created ON clipboard_entries(created_at DESC);",
+    )?;
+    let have = columns(conn)?;
+    for (name, ddl) in [
+        ("kind", "ALTER TABLE clipboard_entries ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'"),
+        ("image_file", "ALTER TABLE clipboard_entries ADD COLUMN image_file TEXT"),
+        ("ocr_text", "ALTER TABLE clipboard_entries ADD COLUMN ocr_text TEXT"),
+        ("source_app", "ALTER TABLE clipboard_entries ADD COLUMN source_app TEXT"),
+    ] {
+        if !have.iter().any(|c| c == name) {
+            conn.execute(ddl, [])?;
+        }
+    }
+    Ok(())
+}
+
+/// Version 2: dedupe by a hash of the text instead of an index on the whole text (up to 20 MB a row).
+fn migrate_to_2(conn: &Connection) -> Result<()> {
+    if !columns(conn)?.iter().any(|c| c == "content_hash") {
+        conn.execute("ALTER TABLE clipboard_entries ADD COLUMN content_hash TEXT", [])?;
+    }
+    conn.execute_batch(
+        "DROP INDEX IF EXISTS idx_clipboard_text;
+         CREATE INDEX IF NOT EXISTS idx_clipboard_hash ON clipboard_entries(content_hash);",
+    )?;
+    fill_content_hashes(conn)
+}
+
+/// Hash the rows that have no `content_hash` yet, holding one text in memory at a time.
+fn fill_content_hashes(conn: &Connection) -> Result<()> {
+    let hashes: Vec<(i64, String)> = {
+        let mut stmt = conn.prepare("SELECT id, text_content FROM clipboard_entries WHERE content_hash IS NULL")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, content_hash(&r.get::<_, String>(1)?))))?;
+        rows.collect::<Result<_>>()?
+    };
+    if hashes.is_empty() {
+        return Ok(());
+    }
+    let mut update = conn.prepare("UPDATE clipboard_entries SET content_hash = ? WHERE id = ?")?;
+    for (id, hash) in hashes {
+        update.execute(params![hash, id])?;
+    }
+    Ok(())
+}
+
 /// The data folder of Menew (`~/.local/share/menew`).
 pub fn data_dir() -> PathBuf {
     dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")).join("menew")
@@ -94,6 +223,7 @@ pub fn data_dir() -> PathBuf {
 pub struct ClipboardDatabase {
     conn: Arc<Mutex<Connection>>,
     images_dir: Option<PathBuf>,
+    in_memory: bool,
 }
 
 impl ClipboardDatabase {
@@ -127,17 +257,21 @@ impl ClipboardDatabase {
     }
 
     pub fn open_file(path: &Path) -> Result<Self> {
-        let conn = Connection::open(path)?;
-        let db = Self { conn: Arc::new(Mutex::new(conn)), images_dir: None };
-        db.init_schema()?;
-        Ok(db)
+        let mut conn = Connection::open(path)?;
+        migrate(&mut conn, Some(path))?;
+        Ok(Self { conn: Arc::new(Mutex::new(conn)), images_dir: None, in_memory: false })
     }
 
+    /// A database that lives only while Menew runs (the fallback when the file cannot be opened).
     pub fn open_in_memory() -> Result<Self> {
-        let conn = Connection::open_in_memory()?;
-        let db = Self { conn: Arc::new(Mutex::new(conn)), images_dir: None };
-        db.init_schema()?;
-        Ok(db)
+        let mut conn = Connection::open_in_memory()?;
+        migrate(&mut conn, None)?;
+        Ok(Self { conn: Arc::new(Mutex::new(conn)), images_dir: None, in_memory: true })
+    }
+
+    /// True for [`open_in_memory`](Self::open_in_memory): nothing is saved to disk.
+    pub fn is_in_memory(&self) -> bool {
+        self.in_memory
     }
 
     /// The folder where the images are kept (created when the first image is saved).
@@ -156,48 +290,6 @@ impl ClipboardDatabase {
             (Some(dir), Some(f)) => Some(dir.join(f)),
             _ => None,
         }
-    }
-
-    fn init_schema(&self) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute_batch(
-            r#"
-            CREATE TABLE IF NOT EXISTS clipboard_entries (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                content_type TEXT NOT NULL DEFAULT 'text/plain',
-                text_content TEXT NOT NULL,
-                char_count INTEGER NOT NULL,
-                is_pinned INTEGER NOT NULL DEFAULT 0,
-                created_at INTEGER NOT NULL
-            );
-
-            CREATE INDEX IF NOT EXISTS idx_clipboard_created
-            ON clipboard_entries(created_at DESC);
-
-            CREATE INDEX IF NOT EXISTS idx_clipboard_text
-            ON clipboard_entries(text_content);
-            "#,
-        )?;
-        // databases of the first alphas have no image, file or OCR columns
-        let mut have: Vec<String> = vec![];
-        {
-            let mut stmt = conn.prepare("PRAGMA table_info(clipboard_entries)")?;
-            let rows = stmt.query_map([], |r| r.get::<_, String>(1))?;
-            for r in rows {
-                have.push(r?);
-            }
-        }
-        for (name, ddl) in [
-            ("kind", "ALTER TABLE clipboard_entries ADD COLUMN kind TEXT NOT NULL DEFAULT 'text'"),
-            ("image_file", "ALTER TABLE clipboard_entries ADD COLUMN image_file TEXT"),
-            ("ocr_text", "ALTER TABLE clipboard_entries ADD COLUMN ocr_text TEXT"),
-            ("source_app", "ALTER TABLE clipboard_entries ADD COLUMN source_app TEXT"),
-        ] {
-            if !have.iter().any(|c| c == name) {
-                conn.execute(ddl, [])?;
-            }
-        }
-        Ok(())
     }
 
     /// Save text to clipboard history. Deduplicates with latest entry if identical.
@@ -234,16 +326,17 @@ impl ClipboardDatabase {
     /// images) bump the existing row to now, keeping its id and pin.
     fn save_item(&self, kind: ClipKind, text: &str, char_count: usize, image_file: Option<&str>, source_app: Option<&str>) -> Result<Option<i64>> {
         let now = chrono::Utc::now().timestamp_millis();
+        let hash = content_hash(text);
         let conn = self.conn.lock().unwrap();
         let existing: Option<i64> = match image_file {
             Some(f) => conn
                 .query_row("SELECT id FROM clipboard_entries WHERE kind = 'image' AND image_file = ? ORDER BY id DESC LIMIT 1", params![f], |r| r.get(0))
                 .optional()?,
-            // uses idx_clipboard_text, so no table scan
+            // idx_clipboard_hash finds the candidates; comparing the text too rules out a hash collision
             None => conn
                 .query_row(
-                    "SELECT id FROM clipboard_entries WHERE text_content = ? AND kind = ? ORDER BY id DESC LIMIT 1",
-                    params![text, kind.as_str()],
+                    "SELECT id FROM clipboard_entries WHERE content_hash = ? AND kind = ? AND text_content = ? ORDER BY id DESC LIMIT 1",
+                    params![hash, kind.as_str(), text],
                     |r| r.get(0),
                 )
                 .optional()?,
@@ -258,9 +351,9 @@ impl ClipboardDatabase {
             ClipKind::File => "text/uri-list",
         };
         conn.execute(
-            "INSERT INTO clipboard_entries (content_type, text_content, char_count, is_pinned, created_at, kind, image_file, source_app)
-             VALUES (?, ?, ?, 0, ?, ?, ?, ?)",
-            params![content_type, text, char_count as i64, now, kind.as_str(), image_file, source_app],
+            "INSERT INTO clipboard_entries (content_type, text_content, char_count, is_pinned, created_at, kind, image_file, source_app, content_hash)
+             VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)",
+            params![content_type, text, char_count as i64, now, kind.as_str(), image_file, source_app, hash],
         )?;
         Ok(Some(conn.last_insert_rowid()))
     }
@@ -401,21 +494,26 @@ impl ClipboardDatabase {
         let max_items = max_items.max(crate::clip_item::MIN_MAX_ITEMS);
         let cutoff = (days > 0).then(|| chrono::Utc::now().timestamp_millis() - days as i64 * 86_400_000);
         let (removed, files) = {
-            let conn = self.conn.lock().unwrap();
-            let mut stmt = conn.prepare("SELECT id, image_file, created_at FROM clipboard_entries WHERE is_pinned = 0 ORDER BY created_at DESC, id DESC")?;
-            let rows: Vec<(i64, Option<String>, i64)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<_>>()?;
-            drop(stmt);
+            let mut conn = self.conn.lock().unwrap();
+            // one transaction: all the deletes or none, and one write to disk instead of one per row
+            let tx = conn.transaction()?;
             let mut ids = vec![];
             let mut files = vec![];
-            for (i, (id, file, created)) in rows.into_iter().enumerate() {
-                if i + 1 > max_items || cutoff.map(|c| created < c).unwrap_or(false) {
-                    ids.push(id);
-                    files.extend(file);
+            {
+                let mut stmt = tx.prepare("SELECT id, image_file, created_at FROM clipboard_entries WHERE is_pinned = 0 ORDER BY created_at DESC, id DESC")?;
+                let rows: Vec<(i64, Option<String>, i64)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<_>>()?;
+                for (i, (id, file, created)) in rows.into_iter().enumerate() {
+                    if i + 1 > max_items || cutoff.map(|c| created < c).unwrap_or(false) {
+                        ids.push(id);
+                        files.extend(file);
+                    }
+                }
+                let mut delete = tx.prepare("DELETE FROM clipboard_entries WHERE id = ?")?;
+                for id in &ids {
+                    delete.execute(params![id])?;
                 }
             }
-            for id in &ids {
-                conn.execute("DELETE FROM clipboard_entries WHERE id = ?", params![id])?;
-            }
+            tx.commit()?;
             (ids.len(), files)
         };
         self.remove_orphan_images(files);
@@ -425,17 +523,21 @@ impl ClipboardDatabase {
     /// Forget entries whose image file is gone (the Mac does this when it starts).
     pub fn drop_missing_images(&self) -> Result<usize> {
         let Some(dir) = self.images_dir.clone() else { return Ok(0) };
-        let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare("SELECT id, image_file FROM clipboard_entries WHERE image_file IS NOT NULL")?;
-        let rows: Vec<(i64, String)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_>>()?;
-        drop(stmt);
+        let mut conn = self.conn.lock().unwrap();
+        let tx = conn.transaction()?;
         let mut n = 0;
-        for (id, f) in rows {
-            if !dir.join(&f).exists() {
-                conn.execute("DELETE FROM clipboard_entries WHERE id = ?", params![id])?;
-                n += 1;
+        {
+            let mut stmt = tx.prepare("SELECT id, image_file FROM clipboard_entries WHERE image_file IS NOT NULL")?;
+            let rows: Vec<(i64, String)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_>>()?;
+            let mut delete = tx.prepare("DELETE FROM clipboard_entries WHERE id = ?")?;
+            for (id, f) in rows {
+                if !dir.join(&f).exists() {
+                    delete.execute(params![id])?;
+                    n += 1;
+                }
             }
         }
+        tx.commit()?;
         Ok(n)
     }
 
@@ -541,9 +643,149 @@ mod tests {
         let db = ClipboardDatabase::open_in_memory().unwrap();
         let conn = db.conn.lock().unwrap();
         let plan: String = conn
-            .query_row("EXPLAIN QUERY PLAN SELECT id FROM clipboard_entries WHERE text_content = 'x' AND kind = 'text'", [], |r| r.get(3))
+            .query_row(
+                "EXPLAIN QUERY PLAN SELECT id FROM clipboard_entries WHERE content_hash = 'h' AND kind = 'text' AND text_content = 'x'",
+                [],
+                |r| r.get(3),
+            )
             .unwrap();
-        assert!(plan.contains("idx_clipboard_text"), "{plan}");
+        assert!(plan.contains("idx_clipboard_hash"), "{plan}");
+        // the whole text is not indexed any more
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM sqlite_master WHERE name = 'idx_clipboard_text'", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0);
+    }
+
+    fn version_of(path: &Path) -> i64 {
+        user_version(&Connection::open(path).unwrap()).unwrap()
+    }
+
+    /// The database of 0.1.0-alpha.3 and earlier: every column, the text index, no user_version.
+    fn unversioned_db(path: &Path) {
+        let c = Connection::open(path).unwrap();
+        c.execute_batch(
+            "CREATE TABLE clipboard_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, content_type TEXT NOT NULL DEFAULT 'text/plain',
+             text_content TEXT NOT NULL, char_count INTEGER NOT NULL, is_pinned INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL,
+             kind TEXT NOT NULL DEFAULT 'text', image_file TEXT, ocr_text TEXT, source_app TEXT);
+             CREATE INDEX idx_clipboard_created ON clipboard_entries(created_at DESC);
+             CREATE INDEX idx_clipboard_text ON clipboard_entries(text_content);
+             INSERT INTO clipboard_entries (text_content, char_count, is_pinned, created_at) VALUES ('first', 5, 1, 1);
+             INSERT INTO clipboard_entries (text_content, char_count, created_at) VALUES ('second', 6, 2);",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_new_database_starts_at_the_current_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clipboard.db");
+        let db = ClipboardDatabase::open_file(&path).unwrap();
+        assert!(!db.is_in_memory());
+        assert_eq!(version_of(&path), SCHEMA_VERSION);
+        // nothing to keep: no backup
+        assert!(!backup_path(&path, 0).exists());
+        assert!(ClipboardDatabase::open_in_memory().unwrap().is_in_memory());
+    }
+
+    #[test]
+    fn the_unversioned_schema_is_migrated_and_backed_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clipboard.db");
+        unversioned_db(&path);
+        assert_eq!(version_of(&path), 0);
+
+        let db = ClipboardDatabase::open_file(&path).unwrap();
+        assert_eq!(version_of(&path), SCHEMA_VERSION);
+        let rows = db.get_recent(10).unwrap();
+        assert_eq!(rows.iter().map(|r| r.text_content.as_str()).collect::<Vec<_>>(), ["first", "second"]);
+        assert!(rows[0].is_pinned);
+        {
+            let conn = db.conn.lock().unwrap();
+            let nulls: i64 = conn.query_row("SELECT COUNT(*) FROM clipboard_entries WHERE content_hash IS NULL", [], |r| r.get(0)).unwrap();
+            assert_eq!(nulls, 0, "the old rows got their hash");
+            let idx: i64 = conn.query_row("SELECT COUNT(*) FROM sqlite_master WHERE name = 'idx_clipboard_text'", [], |r| r.get(0)).unwrap();
+            assert_eq!(idx, 0, "the text index is dropped");
+        }
+        // an old row is found by its hash: copying it again reuses it
+        let second = rows[1].id;
+        assert_eq!(db.save_text("second").unwrap(), Some(second));
+        assert_eq!(db.get_recent(10).unwrap().len(), 2);
+
+        // the copy made before migrating is the old database, untouched
+        let bak = backup_path(&path, 0);
+        assert!(bak.exists());
+        assert_eq!(version_of(&bak), 0);
+        let c = Connection::open(&bak).unwrap();
+        let n: i64 = c.query_row("SELECT COUNT(*) FROM clipboard_entries", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 2);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&bak).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+
+        // opening again changes nothing and makes no new copy
+        std::fs::remove_file(&bak).unwrap();
+        drop(db);
+        ClipboardDatabase::open_file(&path).unwrap();
+        assert!(!bak.exists());
+    }
+
+    #[test]
+    fn a_failed_migration_leaves_the_database_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clipboard.db");
+        unversioned_db(&path);
+        {
+            // a view named like the new index makes step 2 fail after step 1 ran
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch("CREATE VIEW idx_clipboard_hash AS SELECT 1;").unwrap();
+        }
+        assert!(ClipboardDatabase::open_file(&path).is_err());
+        assert_eq!(version_of(&path), 0);
+        let c = Connection::open(&path).unwrap();
+        let have = columns(&c).unwrap();
+        assert!(!have.iter().any(|c| c == "content_hash"), "the transaction was rolled back: {have:?}");
+        let idx: i64 = c.query_row("SELECT COUNT(*) FROM sqlite_master WHERE name = 'idx_clipboard_text'", [], |r| r.get(0)).unwrap();
+        assert_eq!(idx, 1);
+    }
+
+    #[test]
+    fn rows_written_by_an_older_menew_get_their_hash() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clipboard.db");
+        drop(ClipboardDatabase::open_file(&path).unwrap());
+        {
+            // what 0.1.0-alpha.3 does after a downgrade: it inserts without the hash
+            let c = Connection::open(&path).unwrap();
+            c.execute("INSERT INTO clipboard_entries (text_content, char_count, created_at) VALUES ('old app', 7, 1)", []).unwrap();
+        }
+        let db = ClipboardDatabase::open_file(&path).unwrap();
+        let id = db.get_recent(10).unwrap()[0].id;
+        assert_eq!(db.save_text("old app").unwrap(), Some(id));
+    }
+
+    #[test]
+    fn a_newer_schema_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clipboard.db");
+        drop(ClipboardDatabase::open_file(&path).unwrap());
+        Connection::open(&path).unwrap().pragma_update(None, "user_version", SCHEMA_VERSION + 1).unwrap();
+        let db = ClipboardDatabase::open_file(&path).unwrap();
+        db.save_text("still works").unwrap();
+        assert_eq!(version_of(&path), SCHEMA_VERSION + 1);
+        assert!(!backup_path(&path, SCHEMA_VERSION + 1).exists());
+    }
+
+    #[test]
+    fn drop_missing_images_forgets_entries_without_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = ClipboardDatabase::open_in_memory().unwrap().with_images_dir(dir.path().to_path_buf());
+        std::fs::write(dir.path().join("here.png"), b"x").unwrap();
+        db.save_image("here.png", 1, 1, None).unwrap();
+        db.save_image("gone.png", 1, 1, None).unwrap();
+        db.save_text("text").unwrap();
+        assert_eq!(db.drop_missing_images().unwrap(), 1);
+        assert_eq!(db.get_recent(10).unwrap().len(), 2);
     }
 
     #[test]

@@ -142,9 +142,32 @@ impl Setup {
             if desktop == Desktop::Gnome {
                 me.turn_on_extension();
             }
+        } else if desktop == Desktop::Gnome {
+            me.hint_extension();
         }
         me.refresh();
         me
+    }
+
+    /// Someone who already used Menew and whose extension is installed but off (the rename to
+    /// `menew-bridge@pururucos.com.br` only carries over an extension that was on) is told once how to turn it on.
+    fn hint_extension(&self) {
+        // a config.json that does not parse is left alone (saving would replace it by the defaults)
+        let Some(mut config) = menew_core::Config::load_existing_from(&menew_core::Config::default_path()) else { return };
+        let Some(s) = settings(SHELL_SCHEMA) else { return };
+        let installed = system_extension_dir().join("metadata.json").is_file() || user_extension_dir().join("metadata.json").is_file();
+        if !rules::should_hint_bridge(&strv(&s, "enabled-extensions"), installed, config.gnome_extension_hint_shown) {
+            return;
+        }
+        let lang = current_language();
+        let n = gio::Notification::new(&tr("ext_hint_title", lang, &[]));
+        n.set_body(Some(&tr("ext_hint_body", lang, &[rules::BRIDGE_UUID])));
+        self.app.send_notification(Some("menew-extension-hint"), &n);
+        info!("Setup: told how to turn on the GNOME extension {}", rules::BRIDGE_UUID);
+        config.gnome_extension_hint_shown = true;
+        if let Err(e) = config.save() {
+            warn!("Setup: could not save that the extension hint was shown: {}", e);
+        }
     }
 
     pub fn set_open_menew(&self, f: Rc<dyn Fn()>) {

@@ -1,6 +1,7 @@
 [package]
 name = "menew"
 version.workspace = true
+rust-version.workspace = true
 edition = "2021"
 description = "Menew for Linux: native, private productivity utility"
 license = "GPL-3.0-only"

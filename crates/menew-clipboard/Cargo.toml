@@ -1,6 +1,7 @@
 [package]
 name = "menew-clipboard"
 version.workspace = true
+rust-version.workspace = true
 edition = "2021"
 description = "Clipboard listener (KDE data-control + GNOME D-Bus bridge) with SQLite history"
 license = "GPL-3.0-only"

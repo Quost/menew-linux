@@ -1,6 +1,7 @@
 [package]
 name = "menew-ui"
 version.workspace = true
+rust-version.workspace = true
 edition = "2021"
 description = "GTK4 / Libadwaita user interface and command palette for Menew Linux"
 license = "GPL-3.0-only"

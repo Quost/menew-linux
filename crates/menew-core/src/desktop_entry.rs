@@ -126,8 +126,19 @@ impl DesktopApp {
             .collect()
     }
 
-    /// Launch the application process
-    pub fn launch(&self) -> std::io::Result<std::process::Child> {
+    /// Run the `Exec` line directly. The UI launches through GIO (`DesktopAppInfo`, which also handles
+    /// `Terminal=true`, D-Bus activation and the activation token); this is its fallback. A thread waits
+    /// for the process, so it never stays behind as a zombie. Returns its pid.
+    pub fn launch(&self) -> std::io::Result<u32> {
+        let mut child = self.spawn()?;
+        let pid = child.id();
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(pid)
+    }
+
+    fn spawn(&self) -> std::io::Result<std::process::Child> {
         let args = self.clean_exec_args();
         if args.is_empty() {
             return Err(std::io::Error::new(
@@ -142,7 +153,7 @@ impl DesktopApp {
             cmd.args(&args[1..]);
         }
 
-        // Spawn detached
+        cmd.stdin(std::process::Stdio::null());
         cmd.spawn()
     }
 }

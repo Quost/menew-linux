@@ -180,6 +180,27 @@ pub mod palette {
 
     const LIST_LIMIT: usize = 100;
 
+    /// Start an app the way the desktop does: GIO reads its `.desktop` file (so `Terminal=true` opens a
+    /// terminal and `DBusActivatable=true` goes through D-Bus), GDK's launch context hands over the
+    /// activation token (the app gets the focus on Wayland), and GIO reaps the process. Only when GIO cannot
+    /// read the file is the `Exec` line run directly (and that child is reaped by a thread).
+    fn launch_app(app: &menew_core::DesktopApp) {
+        let context = gdk::Display::default().map(|d| d.app_launch_context());
+        match gio::DesktopAppInfo::from_filename(&app.file_path) {
+            Some(info) => {
+                if let Err(e) = info.launch(&[], context.as_ref()) {
+                    tracing::error!("Failed to launch app {}: {}", app.name, e);
+                }
+            }
+            None => {
+                tracing::warn!("GIO could not read {}, running its Exec line", app.file_path.display());
+                if let Err(e) = app.launch() {
+                    tracing::error!("Failed to launch app {}: {}", app.name, e);
+                }
+            }
+        }
+    }
+
     /// What a click in the actions menu does.
     type ActionFn = Box<dyn Fn(&Rc<PaletteWindow>)>;
 
@@ -1440,9 +1461,7 @@ pub mod palette {
                     let app = self.apps.borrow().iter().find(|a| a.id == id).cloned();
                     if let Some(app) = app {
                         info!("Launching app from palette: {}", app.name);
-                        if let Err(e) = app.launch() {
-                            tracing::error!("Failed to launch app {}: {}", app.name, e);
-                        }
+                        launch_app(&app);
                     }
                 }
                 ItemAction::PasteText(text) | ItemAction::PasteClip(text) => self.commit_clipboard_text(&text),
