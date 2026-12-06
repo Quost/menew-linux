@@ -1,6 +1,7 @@
 [package]
 name = "menew-desktop"
 version.workspace = true
+rust-version.workspace = true
 edition = "2021"
 description = "Desktop integration for Menew Linux: screenshot and color picker portals, window snapping (KWin scripting, GNOME extension)"
 license = "GPL-3.0-only"

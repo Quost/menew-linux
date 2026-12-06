@@ -47,6 +47,8 @@ pub struct Config {
     /// The interface language: `en`, `pt`, `de`, `es` or `zh`. `None` follows the desktop (the Mac's
     /// "System" choice), which is also what an unknown value means.
     pub language: Option<String>,
+    /// The notification on how to turn on the GNOME extension was shown (it is shown only once).
+    pub gnome_extension_hint_shown: bool,
 }
 
 impl Default for Config {
@@ -64,6 +66,7 @@ impl Default for Config {
             monitor_tray_items: Vec::new(),
             never_quit: vec![],
             language: None,
+            gnome_extension_hint_shown: false,
         }
     }
 }
@@ -111,6 +114,16 @@ impl Config {
         Self::load_from(&Self::default_path())
     }
 
+    /// Like [`load_from`](Self::load_from), but `None` when the file exists and cannot be read or parsed,
+    /// so a caller that saves never replaces a file with a typo by the defaults. A missing file is the defaults.
+    pub fn load_existing_from(path: &Path) -> Option<Self> {
+        match std::fs::read_to_string(path) {
+            Ok(s) => serde_json::from_str(&s).ok(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(Self::default()),
+            Err(_) => None,
+        }
+    }
+
     /// Write the file the daemon reads at startup (`~/.config/menew/config.json`).
     pub fn save(&self) -> std::io::Result<()> {
         self.save_to(&Self::default_path())
@@ -130,6 +143,18 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn load_existing_refuses_a_broken_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = Config::path_in(dir.path());
+        assert_eq!(Config::load_existing_from(&path), Some(Config::default()));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "{ not json").unwrap();
+        assert_eq!(Config::load_existing_from(&path), None);
+        std::fs::write(&path, r#"{"gnome_extension_hint_shown": true}"#).unwrap();
+        assert!(Config::load_existing_from(&path).unwrap().gnome_extension_hint_shown);
+    }
 
     #[test]
     fn missing_file_yields_defaults() {

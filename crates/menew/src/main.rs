@@ -401,6 +401,12 @@ fn run_gtk_app(args: Vec<String>) {
             Ok(database) => database,
             Err(e) => {
                 warn!("Failed to open clipboard database on disk, falling back to memory: {}", e);
+                // say so: otherwise the history silently disappears when Menew quits
+                let lang = menew_core::current_language();
+                let path = ClipboardDatabase::default_db_path();
+                let n = gio::Notification::new(&menew_core::strings::tr("db_memory_title", lang, &[]));
+                n.set_body(Some(&menew_core::strings::tr("db_memory_body", lang, &[&path.display().to_string()])));
+                application.send_notification(Some("menew-db-memory"), &n);
                 ClipboardDatabase::open_in_memory().expect("In-memory SQLite failed")
             }
         };
@@ -412,8 +418,12 @@ fn run_gtk_app(args: Vec<String>) {
         let pause = Arc::new(std::sync::Mutex::new(menew_core::clip_policy::PauseState::load()));
         let (clip_tx, mut clip_rx) = mpsc::unbounded_channel::<menew_clipboard::ClipEvent>();
         let clipboard_service = Arc::new(ClipboardService::new(db.clone()).with_pause(Arc::clone(&pause)).with_events(clip_tx));
-        let _ = db.drop_missing_images();
-        clipboard_service.prune();
+        // an in-memory fallback starts empty: nothing to clean up
+        let persistent = !db.is_in_memory();
+        if persistent {
+            let _ = db.drop_missing_images();
+            clipboard_service.prune();
+        }
         let control = Rc::new(RefCell::new(menew_clipboard::WatcherControl::new(Arc::clone(&pause))));
         let (status_tx, status_rx) = mpsc::unbounded_channel::<TrayStatus>();
         let updater = updater::Updater::new(application, Arc::clone(&rt_startup), config.auto_update_check);
@@ -570,11 +580,13 @@ fn run_gtk_app(args: Vec<String>) {
         {
             let svc = Arc::clone(&clipboard_service);
             glib::timeout_add_seconds_local_once(10, move || svc.queue_ocr());
-            let svc = Arc::clone(&clipboard_service);
-            glib::timeout_add_seconds_local(3600, move || {
-                svc.prune();
-                glib::ControlFlow::Continue
-            });
+            if persistent {
+                let svc = Arc::clone(&clipboard_service);
+                glib::timeout_add_seconds_local(3600, move || {
+                    svc.prune();
+                    glib::ControlFlow::Continue
+                });
+            }
         }
         // the watcher follows the pause, also when a timed pause ends
         {

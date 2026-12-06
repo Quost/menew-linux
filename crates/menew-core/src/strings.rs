@@ -479,6 +479,33 @@ static TABLE: &[(&str, [&str; 5])] = &[
     ("vault_unavailable", ["No keyring found. Install and unlock GNOME Keyring or KWallet to use protected notes.", "Nenhum chaveiro encontrado. Instale e desbloqueie o GNOME Keyring ou o KWallet para usar notas protegidas.", "Kein Schlüsselbund gefunden. Installiere und entsperre GNOME-Schlüsselbund oder KWallet, um geschützte Notizen zu nutzen.", "No se encontró ningún llavero. Instala y desbloquea GNOME Keyring o KWallet para usar notas protegidas.", "未找到密钥环。请安装并解锁 GNOME 密钥环或 KWallet 以使用受保护的笔记。"]),
     ("vault_failed", ["The keyring did not answer: {}", "O chaveiro não respondeu: {}", "Das Schlüsselbund hat nicht geantwortet: {}", "El llavero no respondió: {}", "密钥环没有响应：{}"]),
     ("act_new_note", ["New note", "Nova nota", "Neue Notiz", "Nueva nota", "新建笔记"]),
+    // ---- tray, palette chrome and portal hints (the former table of i18n.rs) ----
+    ("app_name", ["Menew", "Menew", "Menew", "Menew", "Menew"]),
+    ("search_placeholder", ["Type to search apps, commands, or calculate...", "Digite para buscar aplicativos ou calcular...", "Tippen Sie, um nach Apps zu suchen oder zu rechnen...", "Escribe para buscar aplicaciones o calcular...", "键入以搜索应用或计算..."]),
+    ("no_results", ["No matching results found", "Nenhum resultado encontrado", "Keine Ergebnisse gefunden", "No se encontraron resultados", "未找到结果"]),
+    ("tray_open_palette", ["Open Command Palette", "Abrir Paleta de Comandos", "Befehlspalette öffnen", "Abrir Paleta de Comandos", "打开命令面板"]),
+    ("tray_quit", ["Quit Menew", "Sair do Menew", "Menew beenden", "Salir de Menew", "退出 Menew"]),
+    ("tray_clipboard_history", ["Clipboard History", "Histórico da Área de Transferência", "Zwischenablage-Verlauf", "Historial del Portapapeles", "剪贴板历史"]),
+    ("tray_status_running", ["Menew is running", "Menew está em execução", "Menew wird ausgeführt", "Menew está en ejecución", "Menew 正在运行"]),
+    ("portal_unavailable_title", ["Global Shortcuts Portal Unavailable", "Portal de Atalhos Globais Indisponível", "Portal für globale Tastenkombinationen nicht verfügbar", "Portal de Accesos Directos Globales no disponible", "全局快捷键门户不可用"]),
+    ("portal_unavailable_msg", ["Could not register global shortcut via portal. On GNOME 45-47, please configure a custom shortcut in System Settings.", "Não foi possível registrar o atalho global via portal. No GNOME 45-47, configure um atalho de teclado personalizado nas Configurações.", "Globaler Shortcut konnte nicht über das Portal registriert werden. In GNOME 45-47 bitte benutzerdefinierten Shortcut in den Einstellungen anlegen.", "No se pudo registrar el acceso directo global mediante el portal. En GNOME 45-47 configure un acceso directo personalizado en Configuración.", "无法通过门户注册全局快捷键。在 GNOME 45-47 上，请在系统设置中配置自定义快捷键。"]),
+    ("calc_result", ["Result", "Resultado", "Ergebnis", "Resultado", "计算结果"]),
+    ("mode_apps", ["Apps", "Aplicativos", "Apps", "Aplicaciones", "应用"]),
+    ("mode_clipboard", ["Clipboard", "Área de transferência", "Zwischenablage", "Portapapeles", "剪贴板"]),
+    ("clipboard_placeholder", ["Search clipboard history...", "Buscar no histórico da área de transferência...", "Zwischenablage-Verlauf durchsuchen...", "Buscar en el historial del portapapeles...", "搜索剪贴板历史..."]),
+    ("clipboard_empty", ["Clipboard history is empty", "O histórico da área de transferência está vazio", "Der Zwischenablage-Verlauf ist leer", "El historial del portapapeles está vacío", "剪贴板历史为空"]),
+    ("clipboard_hint", ["Enter: copy  |  Ctrl+K: actions  |  Ctrl+P: pin  |  Ctrl+Delete: delete  |  Alt+←→: filter  |  Tab: apps", "Enter: copiar  |  Ctrl+K: ações  |  Ctrl+P: fixar  |  Ctrl+Delete: apagar  |  Alt+←→: filtro  |  Tab: apps", "Enter: kopieren  |  Strg+K: Aktionen  |  Strg+P: anheften  |  Strg+Entf: löschen  |  Alt+←→: Filter  |  Tab: Apps", "Enter: copiar  |  Ctrl+K: acciones  |  Ctrl+P: fijar  |  Ctrl+Supr: borrar  |  Alt+←→: filtro  |  Tab: apps", "Enter: 复制  |  Ctrl+K: 操作  |  Ctrl+P: 固定  |  Ctrl+Delete: 删除  |  Alt+←→: 筛选  |  Tab: 应用"]),
+    ("apps_hint", ["Tab: clipboard history", "Tab: histórico da área de transferência", "Tab: Zwischenablage-Verlauf", "Tab: historial del portapapeles", "Tab: 剪贴板历史"]),
+    ("pinned", ["Pinned", "Fixado", "Angeheftet", "Fijado", "已固定"]),
+    ("age_now", ["now", "agora", "jetzt", "ahora", "刚刚"]),
+    ("age_min", ["min", "min", "Min.", "min", "分钟"]),
+    ("age_hour", ["h", "h", "Std.", "h", "小时"]),
+    ("age_day", ["d", "d", "Tg.", "d", "天"]),
+    ("copied_title", ["Copied", "Copiado", "Kopiert", "Copiado", "已复制"]),
+    ("copied_body", ["Copied. Press Ctrl+V to paste", "Copiado. Pressione Ctrl+V para colar", "Kopiert. Zum Einfügen Strg+V drücken", "Copiado. Pulsa Ctrl+V para pegar", "已复制。按 Ctrl+V 粘贴"]),
+    ("tray_clear_history", ["Clear history", "Limpar histórico", "Verlauf löschen", "Borrar historial", "清除历史"]),
+    ("tray_start_at_login", ["Start at login", "Iniciar com o sistema", "Beim Anmelden starten", "Iniciar al iniciar sesión", "登录时启动"]),
+    ("shortcut_clipboard_desc", ["Open Menew Clipboard History", "Abrir o histórico da área de transferência do Menew", "Menew Zwischenablage-Verlauf öffnen", "Abrir el historial del portapapeles de Menew", "打开 Menew 剪贴板历史"]),
 ];
 
 #[cfg(test)]
@@ -551,36 +578,44 @@ mod tests {
         assert_eq!(tr("no_such_key", Language::En, &[]), "no_such_key");
     }
 
-    /// Every tr call with a literal key must name a key of the table, so no UI string falls back to
-    /// showing its key.
+    /// Every `tr`, `t` and `t_in` call with a literal key must name a key of the table, so no UI
+    /// string falls back to showing its key. The test modules at the end of each file are skipped:
+    /// they use helpers called `t` and keys that do not exist on purpose.
     #[test]
     fn every_key_used_in_the_code_exists() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut missing = vec![];
-        let mut found = 0;
+        let mut found = std::collections::BTreeMap::new();
         for e in walkdir::WalkDir::new(&root).into_iter().filter_map(Result::ok) {
             let p = e.path();
-            if p.extension().map(|x| x == "rs").unwrap_or(false) && !p.to_string_lossy().contains("emoji_data") {
-                let text = std::fs::read_to_string(p).unwrap_or_default();
-                let mut rest = text.as_str();
-                while let Some(i) = rest.find("tr(\"") {
-                    let after = &rest[i + 4..];
+            if !p.extension().map(|x| x == "rs").unwrap_or(false) || p.to_string_lossy().contains("emoji_data") {
+                continue;
+            }
+            let text = std::fs::read_to_string(p).unwrap_or_default().replace("\r\n", "\n");
+            let code = text.split("#[cfg(test)]\nmod tests").next().unwrap_or("");
+            for call in ["tr(\"", "t(\"", "t_in(\""] {
+                let mut rest = code;
+                while let Some(i) = rest.find(call) {
+                    let after = &rest[i + call.len()..];
                     if let Some(end) = after.find('"') {
                         let key = &after[..end];
-                        // `tr(` also ends other identifiers ("str(", "attr(") and appears in tests
+                        // `tr(` and `t(` also end other identifiers ("str(", "attr(", "print(")
                         let before = rest[..i].chars().last().unwrap_or(' ');
                         if !(before.is_alphanumeric() || before == '_') && key.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') {
-                            found += 1;
-                            if lookup(key, Language::En).is_none() && key != "no_such_key" {
+                            *found.entry(call).or_insert(0) += 1;
+                            if lookup(key, Language::En).is_none() {
                                 missing.push(format!("{} -> {key}", p.display()));
                             }
                         }
                     }
-                    rest = &rest[i + 4..];
+                    rest = &rest[i + call.len()..];
                 }
             }
         }
-        assert!(found > 40, "found only {found} tr() calls, the scan is broken");
+        let tr_calls = found.get("tr(\"").copied().unwrap_or(0);
+        let t_calls = found.get("t(\"").copied().unwrap_or(0);
+        assert!(tr_calls > 40, "found only {tr_calls} tr() calls, the scan is broken");
+        assert!(t_calls > 20, "found only {t_calls} t() calls, the scan is broken");
         assert!(missing.is_empty(), "keys missing from the table: {missing:?}");
     }
 }

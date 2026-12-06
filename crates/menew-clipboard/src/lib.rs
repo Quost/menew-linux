@@ -332,7 +332,9 @@ mod linux_listener {
             }
 
             info!("Received clipboard text via D-Bus (mime: {}, bytes: {})", mime, text.len());
-            self.service.handle_new_text(&text, &mime).is_some()
+            // SQLite and the files are blocking I/O: off the async executor, like push_clipboard_data
+            let service = Arc::clone(&self.service);
+            tokio::task::spawn_blocking(move || service.handle_new_text(&text, &mime).is_some()).await.unwrap_or(false)
         }
 
         /// A copy of any type: `mime` is the type of `data`, `types` everything the copy offers, `app_id`

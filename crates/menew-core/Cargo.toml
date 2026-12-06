@@ -1,6 +1,7 @@
 [package]
 name = "menew-core"
 version.workspace = true
+rust-version.workspace = true
 edition = "2021"
 description = "Core logic, desktop app scanning, database and i18n for Menew Linux"
 license = "GPL-3.0-only"

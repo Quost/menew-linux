@@ -56,6 +56,12 @@ pub fn undisable_bridge(disabled: &[String]) -> Option<Vec<String>> {
     (out.len() != disabled.len()).then_some(out)
 }
 
+/// Tell once how to turn the extension on: it is installed but not in `enabled-extensions` (someone who never
+/// had the old name `menew-bridge@menew.web.app` on, so the rename did not carry it over, or who turned it off).
+pub fn should_hint_bridge(enabled: &[String], installed: bool, already_hinted: bool) -> bool {
+    installed && !already_hinted && !enabled.iter().any(|u| u == BRIDGE_UUID)
+}
+
 pub fn has_appindicator(enabled: &[String]) -> bool {
     enabled.iter().any(|u| APPINDICATOR_UUIDS.contains(&u.as_str()))
 }
@@ -164,6 +170,17 @@ pub struct SetupReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_extension_hint_is_shown_once_and_only_when_needed() {
+        let on = vec![BRIDGE_UUID.to_string()];
+        let other = vec!["dash-to-dock@micxgx.gmail.com".to_string()];
+        assert!(should_hint_bridge(&other, true, false));
+        assert!(should_hint_bridge(&[], true, false));
+        assert!(!should_hint_bridge(&on, true, false), "already on");
+        assert!(!should_hint_bridge(&other, false, false), "not installed");
+        assert!(!should_hint_bridge(&other, true, true), "already told");
+    }
 
     fn v(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| s.to_string()).collect()

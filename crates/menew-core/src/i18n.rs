@@ -34,18 +34,32 @@ impl Language {
         }
     }
 
+    /// The language of the session, in the order gettext reads it: `LANGUAGE` (a list like
+    /// `pt_BR:en`, the first entry Menew has wins), then `LC_ALL`, `LC_MESSAGES` and `LANG`.
     pub fn detect() -> Self {
-        if let Ok(lang) = std::env::var("LC_ALL") {
-            if !lang.is_empty() {
-                return Self::from_code(&lang);
+        Self::detect_with(|name| std::env::var(name).ok())
+    }
+
+    /// [`detect`](Self::detect) with the variables read from `var` (tests).
+    pub fn detect_with(var: impl Fn(&str) -> Option<String>) -> Self {
+        let get = |name: &str| var(name).filter(|v| !v.is_empty());
+        let locale = get("LC_ALL").or_else(|| get("LC_MESSAGES")).or_else(|| get("LANG"));
+        // like gettext, LANGUAGE is ignored when the locale is "C" (no translations at all)
+        let c_locale = locale.as_deref().map(|l| l == "C" || l == "POSIX" || l.starts_with("C.")).unwrap_or(false);
+        if !c_locale {
+            if let Some(list) = get("LANGUAGE") {
+                if let Some(lang) = list.split(':').find_map(Self::supported) {
+                    return lang;
+                }
             }
         }
-        if let Ok(lang) = std::env::var("LANG") {
-            if !lang.is_empty() {
-                return Self::from_code(&lang);
-            }
-        }
-        Language::En
+        locale.map(|l| Self::from_code(&l)).unwrap_or(Language::En)
+    }
+
+    /// The language of a locale code, only when Menew has it.
+    fn supported(code: &str) -> Option<Self> {
+        let prefix = code.split(['_', '-', '.', '@']).next().unwrap_or("").to_lowercase();
+        Self::ALL.into_iter().find(|l| l.code() == prefix)
     }
 }
 
@@ -78,192 +92,7 @@ pub fn t(key: &'static str) -> &'static str {
 
 /// Translate `key` into an explicit language (no global state; used by tests).
 pub fn t_in(key: &'static str, lang: Language) -> &'static str {
-    match key {
-        "app_name" => "Menew",
-        "search_placeholder" => match lang {
-            Language::Pt => "Digite para buscar aplicativos ou calcular...",
-            Language::De => "Tippen Sie, um nach Apps zu suchen oder zu rechnen...",
-            Language::Es => "Escribe para buscar aplicaciones o calcular...",
-            Language::Zh => "键入以搜索应用或计算...",
-            Language::En => "Type to search apps, commands, or calculate...",
-        },
-        "no_results" => match lang {
-            Language::Pt => "Nenhum resultado encontrado",
-            Language::De => "Keine Ergebnisse gefunden",
-            Language::Es => "No se encontraron resultados",
-            Language::Zh => "未找到结果",
-            Language::En => "No matching results found",
-        },
-        "tray_open_palette" => match lang {
-            Language::Pt => "Abrir Paleta de Comandos",
-            Language::De => "Befehlspalette öffnen",
-            Language::Es => "Abrir Paleta de Comandos",
-            Language::Zh => "打开命令面板",
-            Language::En => "Open Command Palette",
-        },
-        "tray_monitor" => match lang {
-            Language::Pt => "Monitor do Sistema",
-            Language::De => "Systemmonitor",
-            Language::Es => "Monitor del Sistema",
-            Language::Zh => "系统监控",
-            Language::En => "System Monitor",
-        },
-        "tray_quit" => match lang {
-            Language::Pt => "Sair do Menew",
-            Language::De => "Menew beenden",
-            Language::Es => "Salir de Menew",
-            Language::Zh => "退出 Menew",
-            Language::En => "Quit Menew",
-        },
-        "tray_clipboard_history" => match lang {
-            Language::Pt => "Histórico da Área de Transferência",
-            Language::De => "Zwischenablage-Verlauf",
-            Language::Es => "Historial del Portapapeles",
-            Language::Zh => "剪贴板历史",
-            Language::En => "Clipboard History",
-        },
-        "tray_status_running" => match lang {
-            Language::Pt => "Menew está em execução",
-            Language::De => "Menew wird ausgeführt",
-            Language::Es => "Menew está en ejecución",
-            Language::Zh => "Menew 正在运行",
-            Language::En => "Menew is running",
-        },
-        "portal_unavailable_title" => match lang {
-            Language::Pt => "Portal de Atalhos Globais Indisponível",
-            Language::De => "Portal für globale Tastenkombinationen nicht verfügbar",
-            Language::Es => "Portal de Accesos Directos Globales no disponible",
-            Language::Zh => "全局快捷键门户不可用",
-            Language::En => "Global Shortcuts Portal Unavailable",
-        },
-        "portal_unavailable_msg" => match lang {
-            Language::Pt => "Não foi possível registrar o atalho global via portal. No GNOME 45-47, configure um atalho de teclado personalizado nas Configurações.",
-            Language::De => "Globaler Shortcut konnte nicht über das Portal registriert werden. In GNOME 45-47 bitte benutzerdefinierten Shortcut in den Einstellungen anlegen.",
-            Language::Es => "No se pudo registrar el acceso directo global mediante el portal. En GNOME 45-47 configure un acceso directo personalizado en Configuración.",
-            Language::Zh => "无法通过门户注册全局快捷键。在 GNOME 45-47 上，请在系统设置中配置自定义快捷键。",
-            Language::En => "Could not register global shortcut via portal. On GNOME 45-47, please configure a custom shortcut in System Settings.",
-        },
-        "calc_result" => match lang {
-            Language::Pt => "Resultado",
-            Language::De => "Ergebnis",
-            Language::Es => "Resultado",
-            Language::Zh => "计算结果",
-            Language::En => "Result",
-        },
-        "mode_apps" => match lang {
-            Language::Pt => "Aplicativos",
-            Language::De => "Apps",
-            Language::Es => "Aplicaciones",
-            Language::Zh => "应用",
-            Language::En => "Apps",
-        },
-        "mode_clipboard" => match lang {
-            Language::Pt => "Área de transferência",
-            Language::De => "Zwischenablage",
-            Language::Es => "Portapapeles",
-            Language::Zh => "剪贴板",
-            Language::En => "Clipboard",
-        },
-        "clipboard_placeholder" => match lang {
-            Language::Pt => "Buscar no histórico da área de transferência...",
-            Language::De => "Zwischenablage-Verlauf durchsuchen...",
-            Language::Es => "Buscar en el historial del portapapeles...",
-            Language::Zh => "搜索剪贴板历史...",
-            Language::En => "Search clipboard history...",
-        },
-        "clipboard_empty" => match lang {
-            Language::Pt => "O histórico da área de transferência está vazio",
-            Language::De => "Der Zwischenablage-Verlauf ist leer",
-            Language::Es => "El historial del portapapeles está vacío",
-            Language::Zh => "剪贴板历史为空",
-            Language::En => "Clipboard history is empty",
-        },
-        "clipboard_hint" => match lang {
-            Language::Pt => "Enter: copiar  |  Ctrl+K: ações  |  Ctrl+P: fixar  |  Ctrl+Delete: apagar  |  Alt+←→: filtro  |  Tab: apps",
-            Language::De => "Enter: kopieren  |  Strg+K: Aktionen  |  Strg+P: anheften  |  Strg+Entf: löschen  |  Alt+←→: Filter  |  Tab: Apps",
-            Language::Es => "Enter: copiar  |  Ctrl+K: acciones  |  Ctrl+P: fijar  |  Ctrl+Supr: borrar  |  Alt+←→: filtro  |  Tab: apps",
-            Language::Zh => "Enter: 复制  |  Ctrl+K: 操作  |  Ctrl+P: 固定  |  Ctrl+Delete: 删除  |  Alt+←→: 筛选  |  Tab: 应用",
-            Language::En => "Enter: copy  |  Ctrl+K: actions  |  Ctrl+P: pin  |  Ctrl+Delete: delete  |  Alt+←→: filter  |  Tab: apps",
-        },
-        "apps_hint" => match lang {
-            Language::Pt => "Tab: histórico da área de transferência",
-            Language::De => "Tab: Zwischenablage-Verlauf",
-            Language::Es => "Tab: historial del portapapeles",
-            Language::Zh => "Tab: 剪贴板历史",
-            Language::En => "Tab: clipboard history",
-        },
-        "pinned" => match lang {
-            Language::Pt => "Fixado",
-            Language::De => "Angeheftet",
-            Language::Es => "Fijado",
-            Language::Zh => "已固定",
-            Language::En => "Pinned",
-        },
-        "age_now" => match lang {
-            Language::Pt => "agora",
-            Language::De => "jetzt",
-            Language::Es => "ahora",
-            Language::Zh => "刚刚",
-            Language::En => "now",
-        },
-        "age_min" => match lang {
-            Language::Pt => "min",
-            Language::De => "Min.",
-            Language::Es => "min",
-            Language::Zh => "分钟",
-            Language::En => "min",
-        },
-        "age_hour" => match lang {
-            Language::Pt => "h",
-            Language::De => "Std.",
-            Language::Es => "h",
-            Language::Zh => "小时",
-            Language::En => "h",
-        },
-        "age_day" => match lang {
-            Language::Pt => "d",
-            Language::De => "Tg.",
-            Language::Es => "d",
-            Language::Zh => "天",
-            Language::En => "d",
-        },
-        "copied_title" => match lang {
-            Language::Pt => "Copiado",
-            Language::De => "Kopiert",
-            Language::Es => "Copiado",
-            Language::Zh => "已复制",
-            Language::En => "Copied",
-        },
-        "copied_body" => match lang {
-            Language::Pt => "Copiado. Pressione Ctrl+V para colar",
-            Language::De => "Kopiert. Zum Einfügen Strg+V drücken",
-            Language::Es => "Copiado. Pulsa Ctrl+V para pegar",
-            Language::Zh => "已复制。按 Ctrl+V 粘贴",
-            Language::En => "Copied. Press Ctrl+V to paste",
-        },
-        "tray_clear_history" => match lang {
-            Language::Pt => "Limpar histórico",
-            Language::De => "Verlauf löschen",
-            Language::Es => "Borrar historial",
-            Language::Zh => "清除历史",
-            Language::En => "Clear history",
-        },
-        "tray_start_at_login" => match lang {
-            Language::Pt => "Iniciar com o sistema",
-            Language::De => "Beim Anmelden starten",
-            Language::Es => "Iniciar al iniciar sesión",
-            Language::Zh => "登录时启动",
-            Language::En => "Start at login",
-        },
-        "shortcut_clipboard_desc" => match lang {
-            Language::Pt => "Abrir o histórico da área de transferência do Menew",
-            Language::De => "Menew Zwischenablage-Verlauf öffnen",
-            Language::Es => "Abrir el historial del portapapeles de Menew",
-            Language::Zh => "打开 Menew 剪贴板历史",
-            Language::En => "Open Menew Clipboard History",
-        },
-        _ => crate::strings::lookup(key, lang).unwrap_or(key),
-    }
+    crate::strings::lookup(key, lang).unwrap_or(key)
 }
 
 #[cfg(test)]
@@ -278,6 +107,25 @@ mod tests {
         assert_eq!(Language::from_code("zh_CN"), Language::Zh);
         assert_eq!(Language::from_code("en_US"), Language::En);
         assert_eq!(Language::from_code("unknown"), Language::En);
+    }
+
+    fn detect(vars: &[(&str, &str)]) -> Language {
+        Language::detect_with(|name| vars.iter().find(|(k, _)| *k == name).map(|(_, v)| v.to_string()))
+    }
+
+    #[test]
+    fn detect_reads_the_variables_in_gettext_order() {
+        assert_eq!(detect(&[]), Language::En);
+        assert_eq!(detect(&[("LANG", "de_DE.UTF-8")]), Language::De);
+        assert_eq!(detect(&[("LANG", "de_DE.UTF-8"), ("LC_MESSAGES", "es_ES.UTF-8")]), Language::Es);
+        assert_eq!(detect(&[("LANG", "de_DE.UTF-8"), ("LC_MESSAGES", "es_ES.UTF-8"), ("LC_ALL", "zh_CN.UTF-8")]), Language::Zh);
+        assert_eq!(detect(&[("LC_ALL", "zh_CN.UTF-8"), ("LANGUAGE", "pt_BR:en")]), Language::Pt);
+        // the first entry Menew has wins; an empty variable counts as unset
+        assert_eq!(detect(&[("LANG", "en_US.UTF-8"), ("LANGUAGE", "fr_FR:de:en")]), Language::De);
+        assert_eq!(detect(&[("LANG", "es_ES.UTF-8"), ("LANGUAGE", "")]), Language::Es);
+        assert_eq!(detect(&[("LANG", "es_ES.UTF-8"), ("LANGUAGE", "fr")]), Language::Es);
+        // gettext ignores LANGUAGE under the C locale
+        assert_eq!(detect(&[("LC_ALL", "C"), ("LANGUAGE", "de")]), Language::En);
     }
 
     #[test]

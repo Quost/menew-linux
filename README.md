@@ -206,7 +206,7 @@ The tray has Open palette, Clipboard history, Clear history (keeps pinned entrie
 <details>
 <summary>🌍 <b>5 languages</b>: English, Português, Deutsch, Español and 中文</summary>
 
-The language follows `LC_ALL` / `LANG`.
+The language follows the desktop (`LANGUAGE`, then `LC_ALL`, `LC_MESSAGES` and `LANG`), or the one chosen in `menew settings`.
 
 </details>
 
@@ -239,7 +239,7 @@ chmod +x Menew-<version>-x86_64.AppImage
 
 GTK4 and libadwaita are bundled. The first start does the same setup; on GNOME the AppImage writes its extension to `~/.local/share/gnome-shell/extensions/`. The autostart entry points at the AppImage file, so keep it where it is.
 
-**Build from source** (needs a Rust toolchain and the GTK4 and libadwaita development packages):
+**Build from source** (needs Rust 1.89 or newer and the GTK4 and libadwaita development packages):
 
 ```bash
 git clone https://github.com/Quost/menew-linux
