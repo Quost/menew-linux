@@ -27,6 +27,31 @@ const SHELL_SCHEMA: &str = "org.gnome.shell";
 const MEDIA_KEYS_SCHEMA: &str = "org.gnome.settings-daemon.plugins.media-keys";
 const CUSTOM_KEY_SCHEMA: &str = "org.gnome.settings-daemon.plugins.media-keys.custom-keybinding";
 
+fn shortcut_plan(config: &menew_core::Config, existing: &[ExistingShortcut]) -> (Vec<String>, Vec<rules::CustomShortcut>) {
+    let enabled = |id: &str| {
+        let portal_id = match id {
+            "palette" => "toggle_palette",
+            "clipboard" => "toggle_clipboard",
+            "paste-next" => "paste_next",
+            "capture-text" => "capture_text",
+            "mic" => "mute_mic",
+            "note" => "new_note",
+            other => other,
+        };
+        menew_shortcuts::shortcut_enabled(config, portal_id)
+    };
+    let paths: Vec<String> = existing.iter().filter(|e| {
+        !rules::GNOME_SHORTCUTS.iter().any(|s| {
+            !enabled(s.id) && e.path == rules::keybinding_path(s.id)
+                && e.command.contains("menew")
+                && e.command.trim_end().ends_with(&format!(" {}", s.args))
+        })
+    }).map(|e| e.path.clone()).collect();
+    let add: Vec<_> = rules::shortcuts_to_add(existing).into_iter()
+        .filter(|s| enabled(s.id)).collect();
+    (paths, add)
+}
+
 fn settings(schema: &str) -> Option<gio::Settings> {
     gio::SettingsSchemaSource::default()?.lookup(schema, true)?;
     Some(gio::Settings::new(schema))
@@ -244,6 +269,10 @@ impl Setup {
         Self::custom_shortcuts().map(|(_, e)| e.iter().any(|s| s.path.starts_with(&prefix))).unwrap_or(false)
     }
 
+    fn shortcuts_were_configured(&self) -> bool {
+        self.data_dir.join("gnome-shortcuts-configured").is_file()
+    }
+
     /// Create the GNOME custom shortcuts that are missing. Returns false when GNOME's settings are not there.
     fn create_shortcuts(&self) -> bool {
         let Some((mk, existing)) = Self::custom_shortcuts() else {
@@ -252,8 +281,8 @@ impl Setup {
         };
         let lang = current_language();
         let program = program();
-        let mut paths: Vec<String> = existing.iter().map(|e| e.path.clone()).collect();
-        let add = rules::shortcuts_to_add(&existing);
+        let config = menew_core::Config::load();
+        let (mut paths, add) = shortcut_plan(&config, &existing);
         for s in &add {
             let path = rules::keybinding_path(s.id);
             let k = gio::Settings::with_path(CUSTOM_KEY_SCHEMA, &path);
@@ -267,6 +296,13 @@ impl Setup {
         }
         let ok = set_strv(&mk, "custom-keybindings", &paths);
         gio::Settings::sync();
+        if ok {
+            if let Err(e) = std::fs::create_dir_all(&self.data_dir)
+                .and_then(|_| std::fs::write(self.data_dir.join("gnome-shortcuts-configured"), b""))
+            {
+                warn!("Setup: could not remember GNOME shortcut setup: {}", e);
+            }
+        }
         info!("Setup: {} GNOME custom shortcuts created", add.len());
         ok
     }
@@ -276,7 +312,7 @@ impl Setup {
         let gnome = self.desktop == Desktop::Gnome;
         let (step, custom) = if bound {
             (Step::Done, false)
-        } else if gnome && (Self::has_own_shortcuts() || (self.active && self.pending.get() && self.create_shortcuts())) {
+        } else if gnome && self.active && (Self::has_own_shortcuts() || self.shortcuts_were_configured() || self.pending.get()) && self.create_shortcuts() {
             (Step::Done, true)
         } else {
             (Step::Missing, false)
@@ -439,5 +475,24 @@ impl Setup {
             w.show(setup_first);
         }
         self.refresh();
+    }
+}
+
+#[cfg(test)]
+mod shortcut_plan_tests {
+    use super::*;
+
+    #[test]
+    fn disabled_shortcuts_are_removed_and_reenabled_without_touching_others() {
+        let own = ExistingShortcut { path: rules::keybinding_path("clipboard"), command: "menew clipboard".into(), binding: "<Control><Alt>v".into() };
+        let other = ExistingShortcut { path: "/custom/other/".into(), command: "other-app".into(), binding: "<Super>x".into() };
+        let mut cfg = menew_core::Config::default();
+        cfg.modules.clipboard = false;
+        let (paths, _) = shortcut_plan(&cfg, &[own, other.clone()]);
+        assert_eq!(paths, vec![other.path.clone()]);
+        cfg.modules.clipboard = true;
+        let (paths, add) = shortcut_plan(&cfg, std::slice::from_ref(&other));
+        assert_eq!(paths, vec![other.path]);
+        assert!(add.iter().any(|s| s.id == "clipboard"));
     }
 }

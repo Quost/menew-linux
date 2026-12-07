@@ -244,6 +244,8 @@ else
     pass "after menew quit: menew pid $MENEW_PID and its wl-paste watcher pid ${WATCHER_PID:-?} are gone, no wl-paste child remains"
 fi
 
+module_off_checks
+
 echo "----"
 if [ "$FAILS" -eq 0 ]; then echo "RESULT: all checks passed"; else echo "RESULT: $FAILS check(s) FAILED"; fi
 [ "$FAILS" -eq 0 ]

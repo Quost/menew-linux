@@ -308,3 +308,37 @@ palette_checks() {
     fi
     if log_since "$before" | grep -a -q 'Sound: '; then pass "sound played: $(log_since "$before" | grep -a -o 'Sound: .*' | head -1)"; else fail "no sound line in the daemon log"; fi
 }
+
+# Restart with the clipboard module disabled and verify a fresh copy is not stored.
+module_off_checks() {
+    "$MENEW_BIN" quit >/dev/null 2>&1 || true
+    sleep 2
+    printf '{"modules":{"clipboard":false}}\n' > "$XDG_CONFIG_HOME/menew/config.json"
+    "$MENEW_BIN" >"$TEST_ROOT/menew-module-off.log" 2>&1 &
+    local off_pid=$!
+    track "$off_pid"
+    if ! wait_for 20 gdbus call --session --dest org.menew.ClipboardService --object-path /org/menew/Clipboard --method org.menew.ClipboardService.Ping; then
+        fail "clipboard-off daemon did not start"
+        return
+    fi
+    sleep 3
+    de_copy "module-off-probe-$DE"
+    sleep 3
+    if [ "$(db_count "module-off-probe-$DE")" = "0" ]; then
+        pass "clipboard module off: copied text was not stored"
+    else
+        fail "clipboard module off: copied text was stored or database unavailable"
+    fi
+    if [ "$DE" = gnome ]; then
+        if grep -a -q 'Capture paused: the clipboard is not read' "$TEST_ROOT/menew-module-off.log"; then
+            pass "clipboard module off: GNOME daemon rejected capture before reading"
+        else
+            fail "clipboard module off: GNOME capture rejection was not observed"
+        fi
+    fi
+    if [ "$DE" = kde ] && [ -n "$(pgrep -P "$off_pid" -x wl-paste || true)" ]; then
+        fail "clipboard module off: wl-paste watcher is running"
+    elif [ "$DE" = kde ]; then
+        pass "clipboard module off: no wl-paste watcher"
+    fi
+}

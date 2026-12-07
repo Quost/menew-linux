@@ -21,6 +21,9 @@ pub struct PaletteState {
     pub clocks: Vec<Zone>,
     pub snippets: SnippetStore,
     pub queue: PasteQueue,
+    pub clipboard_enabled: bool,
+    pub actions_enabled: bool,
+    pub notes_enabled: bool,
 }
 
 impl PaletteState {
@@ -34,6 +37,9 @@ impl PaletteState {
             clocks,
             snippets: SnippetStore::load_default(menew_core::current_language()),
             queue: PasteQueue::default(),
+            clipboard_enabled: cfg.modules.clipboard,
+            actions_enabled: cfg.modules.actions,
+            notes_enabled: cfg.modules.notes,
         }
     }
 }
@@ -89,6 +95,8 @@ pub mod dialogs;
 pub mod welcome;
 #[cfg(target_os = "linux")]
 pub mod settings;
+#[cfg(target_os = "linux")]
+mod settings_editors;
 
 #[cfg(target_os = "linux")]
 pub mod palette {
@@ -109,7 +117,7 @@ pub mod palette {
     use menew_core::snippets::{self, Snippet};
     use menew_core::{ClipKind, Config};
     use menew_core::timers;
-    use menew_core::palette::{results, ClipHit, Icon, ItemAction, Kind, PaletteContext, PaletteItem};
+    use menew_core::palette::{results_filtered, ClipHit, Icon, ItemAction, Kind, PaletteContext, PaletteItem};
     use menew_core::script_commands::{self, Mode, Script};
     use menew_core::strings::tr;
     use menew_core::time_zones::TzCtx;
@@ -354,6 +362,7 @@ pub mod palette {
                 .build();
             let mut chips: Vec<(ClipFilter, gtk4::ToggleButton)> = vec![];
             for f in ClipFilter::ALL {
+                if f == ClipFilter::Passwords && !state.borrow().notes_enabled { continue; }
                 let b = gtk4::ToggleButton::builder().label(f.label(lang)).css_classes(["flat", "menew-chip"]).build();
                 if let Some((_, first)) = chips.first() {
                     b.set_group(Some(first));
@@ -999,6 +1008,7 @@ pub mod palette {
         /// The text that transforms apply to: what GTK read from the clipboard, else the newest
         /// history entry (GNOME does not give a background read, the extension fills the history).
         fn clipboard_text(&self) -> Option<String> {
+            if !self.state.borrow().clipboard_enabled { return None; }
             let gtk = self.clip_text.borrow().clone();
             let text = gtk.or_else(|| {
                 self.db.get_newest_text().ok().flatten().map(|e| e.text_content)
@@ -1039,7 +1049,9 @@ pub mod palette {
                     extra: &extra,
                 };
                 let db = self.db.clone();
+                let clipboard_enabled = state.clipboard_enabled;
                 let clip_search = move |q: &str| -> Vec<ClipHit> {
+                    if !clipboard_enabled { return Vec::new(); }
                     db.search(q, 6)
                         .unwrap_or_default()
                         .into_iter()
@@ -1051,7 +1063,12 @@ pub mod palette {
                         })
                         .collect()
                 };
-                results(&ctx, raw, &clip_search)
+                results_filtered(&ctx, raw, &clip_search, &|item| {
+                    let clipboard_item = matches!(item.action, ItemAction::OpenClipboard | ItemAction::ClearClipboard | ItemAction::PauseClipboard(_) | ItemAction::ResumeClipboard | ItemAction::ToggleQueue | ItemAction::PasteNext | ItemAction::PasteSnippet(_));
+                    let notes_item = matches!(item.action, ItemAction::OpenNote(_) | ItemAction::NewNote | ItemAction::NewPasswordsNote);
+                    let action_item = matches!(item.action, ItemAction::Capture | ItemAction::CaptureFull | ItemAction::CaptureText | ItemAction::QrScan | ItemAction::QrShow(_) | ItemAction::QrWifi | ItemAction::FocusStart(_) | ItemAction::FocusStop | ItemAction::FocusExtend | ItemAction::ToggleQueue | ItemAction::PasteNext);
+                    (state.clipboard_enabled || !clipboard_item) && (state.notes_enabled || !notes_item) && (state.actions_enabled || !action_item)
+                })
             };
             for item in &items {
                 self.list_box.append(&self.build_row(item, lang));
@@ -1302,10 +1319,11 @@ pub mod palette {
 
         /// Show (or switch an already visible palette) in the given mode.
         pub fn show_mode(self: &Rc<Self>, mode: PaletteMode) {
+            if mode == PaletteMode::Clipboard && !self.state.borrow().clipboard_enabled { return; }
             if mode == PaletteMode::Apps && !self.demo {
                 // Reload desktop files to catch newly installed apps
                 *self.apps.borrow_mut() = DesktopScanner::scan_all();
-                self.read_clipboard();
+                if self.state.borrow().clipboard_enabled { self.read_clipboard(); }
                 let f = self.on_show.borrow().clone();
                 if let Some(f) = f {
                     f();
@@ -2056,7 +2074,11 @@ pub mod palette {
 
         /// The step of the queue: the first item leaves the queue, goes on the clipboard and is pasted
         /// into the app that has the focus (Ctrl+V pressed for the user when uinput allows it, else the user presses it).
+        pub fn notes_enabled(&self) -> bool { self.state.borrow().notes_enabled }
+        pub fn actions_enabled(&self) -> bool { self.state.borrow().actions_enabled }
+
         pub fn paste_next(self: &Rc<Self>) {
+            if !self.state.borrow().clipboard_enabled || !self.state.borrow().actions_enabled { return; }
             let lang = current_language();
             loop {
                 let popped = self.state.borrow_mut().queue.paste_next();

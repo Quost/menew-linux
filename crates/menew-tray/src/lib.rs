@@ -39,6 +39,10 @@ pub struct TrayStatus {
     pub lines: Vec<String>,
     /// The clipboard capture is paused.
     pub paused: bool,
+    /// Whether clipboard menu items should be shown.
+    pub clipboard_enabled: bool,
+    /// Whether screen action menu items should be shown.
+    pub actions_enabled: bool,
     /// Items waiting in the paste queue (0 also when the queue is off).
     pub queue: usize,
     /// Version of an update found and not installed yet: the icon gets a dot and the menu an item.
@@ -289,6 +293,15 @@ mod linux_impl {
                 }
                 .into(),
             ]);
+            if !self.status.actions_enabled {
+                let offset = if self.status.update.is_some() { 2 } else { 0 };
+                for index in [10, 9, 8, 7] { items.remove(offset + index); }
+                if self.status.clipboard_enabled { items.remove(offset + 6); }
+            }
+            if !self.status.clipboard_enabled {
+                let offset = if self.status.update.is_some() { 2 } else { 0 };
+                for index in [6, 5, 4, 1] { items.remove(offset + index); }
+            }
             items
         }
     }

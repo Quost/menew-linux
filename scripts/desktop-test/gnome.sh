@@ -221,6 +221,8 @@ phase10_checks
 source "$HERE/actions.sh"
 actions_checks
 
+module_off_checks
+
 echo "----"
 if [ "$FAILS" -eq 0 ]; then echo "RESULT: all checks passed"; else echo "RESULT: $FAILS check(s) FAILED"; fi
 [ "$FAILS" -eq 0 ]
