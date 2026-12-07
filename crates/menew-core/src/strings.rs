@@ -84,6 +84,24 @@ fn all() -> impl Iterator<Item = &'static (&'static str, [&'static str; 5])> {
 
 #[rustfmt::skip]
 static TABLE: &[(&str, [&str; 5])] = &[
+    // ---- settings editors ----
+    ("edit_modules", ["Modules", "Módulos", "Module", "Módulos", "模块"]),
+    ("edit_actions", ["Actions", "Ações", "Aktionen", "Acciones", "操作"]),
+    ("edit_notes", ["Notes", "Notas", "Notizen", "Notas", "笔记"]),
+    ("edit_shortcuts", ["Shortcuts", "Atalhos", "Tastenkürzel", "Atajos", "快捷键"]),
+    ("edit_world_clocks", ["World clocks", "Relógios mundiais", "Weltuhren", "Relojes mundiales", "世界时钟"]),
+    ("edit_city_search", ["Search cities", "Buscar cidades", "Städte suchen", "Buscar ciudades", "搜索城市"]),
+    ("edit_remove", ["Remove", "Remover", "Entfernen", "Eliminar", "删除"]),
+    ("edit_move_up", ["Move up", "Mover para cima", "Nach oben", "Subir", "上移"]),
+    ("edit_move_down", ["Move down", "Mover para baixo", "Nach unten", "Bajar", "下移"]),
+    ("edit_add", ["Add", "Adicionar", "Hinzufügen", "Añadir", "添加"]),
+    ("edit_quick_links", ["Quick links", "Links rápidos", "Schnelllinks", "Enlaces rápidos", "快捷链接"]),
+    ("edit_keyword", ["Keyword", "Palavra-chave", "Schlüsselwort", "Palabra clave", "关键词"]),
+    ("edit_name", ["Name", "Nome", "Name", "Nombre", "名称"]),
+    ("edit_url", ["URL (use {q} for the search)", "URL (use {q} para a busca)", "URL ({q} für die Suche)", "URL (usa {q} para la búsqueda)", "URL (用 {q} 表示搜索内容)"]),
+    ("edit_save", ["Save", "Salvar", "Speichern", "Guardar", "保存"]),
+    ("edit_restore", ["Restore defaults", "Restaurar padrões", "Standard wiederherstellen", "Restaurar valores", "恢复默认"]),
+    ("edit_link_invalid", ["Enter a keyword without spaces and a URL with a scheme.", "Informe uma palavra-chave sem espaços e uma URL com esquema.", "Gib ein Schlüsselwort ohne Leerzeichen und eine URL mit Schema ein.", "Introduce una palabra clave sin espacios y una URL con esquema.", "请输入不含空格的关键词和带协议的 URL。"]),
     // ---- kinds, empty states, tips (Palette.swift) ----
     ("kind_calc", ["Calculator", "Calculadora", "Rechner", "Calculadora", "计算器"]),
     ("kind_action", ["Action", "Ação", "Aktion", "Acción", "操作"]),

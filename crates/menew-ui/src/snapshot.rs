@@ -118,6 +118,9 @@ pub fn demo_state(lang: Language) -> SharedState {
         clocks: vec![],
         snippets: SnippetStore::in_memory(snippets),
         queue: PasteQueue::default(),
+        clipboard_enabled: true,
+        actions_enabled: true,
+        notes_enabled: true,
     }))
 }
 

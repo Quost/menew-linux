@@ -19,6 +19,16 @@ impl QuickLink {
         Self { keyword: keyword.into(), name: name.into(), url: url.into() }
     }
 
+    /// Prepare a link from the settings form, following QuickLinks.swift's add rules.
+    pub fn from_settings(keyword: &str, name: &str, url: &str) -> Option<Self> {
+        let keyword = keyword.trim_matches(char::is_whitespace);
+        let url = url.trim_matches(char::is_whitespace);
+        if keyword.is_empty() || keyword.contains(' ') || !url.contains("://") {
+            return None;
+        }
+        Some(Self::new(keyword, if name.is_empty() { keyword } else { name }, url))
+    }
+
     /// The address with the text in place of `{q}`; without `{q}` the address is opened as it is.
     pub fn url_for(&self, text: &str) -> Option<String> {
         let u = self.url.replace("{q}", &encode_query(text));
@@ -167,6 +177,16 @@ mod tests {
 
     fn link(k: &str) -> QuickLink {
         defaults().into_iter().find(|l| l.keyword == k).unwrap()
+    }
+
+    #[test]
+    fn settings_link_validation_matches_mac() {
+        assert_eq!(QuickLink::from_settings(" gh ", "", " https://example.com/{q} "),
+            Some(QuickLink::new("gh", "gh", "https://example.com/{q}")));
+        assert!(QuickLink::from_settings(" ", "Name", "https://example.com").is_none());
+        assert!(QuickLink::from_settings("two words", "Name", "https://example.com").is_none());
+        assert!(QuickLink::from_settings("gh", "Name", "example.com").is_none());
+        assert_eq!(QuickLink::from_settings("gh", "GitHub", "https://example.com").unwrap().name, "GitHub");
     }
 
     // The vectors V066 to V076 of docs/palette-spec.md

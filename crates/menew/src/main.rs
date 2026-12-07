@@ -415,7 +415,15 @@ fn run_gtk_app(args: Vec<String>) {
         let config = menew_core::Config::load();
         let state: menew_ui::SharedState = Rc::new(RefCell::new(menew_ui::PaletteState::from_config(&config)));
         // the clipboard service: pause state shared with the watcher control, events to the palette
-        let pause = Arc::new(std::sync::Mutex::new(menew_core::clip_policy::PauseState::load()));
+        let mut pause_state = menew_core::clip_policy::PauseState::load();
+        if !config.modules.clipboard {
+            // Keep this in memory: disabling the module must not change the user's saved pause.
+            pause_state.pause(None, 0.0);
+        }
+        let pause = Arc::new(std::sync::Mutex::new(pause_state));
+        let clipboard_enabled = config.modules.clipboard;
+        let actions_enabled = config.modules.actions;
+        let notes_enabled = config.modules.notes;
         let (clip_tx, mut clip_rx) = mpsc::unbounded_channel::<menew_clipboard::ClipEvent>();
         let clipboard_service = Arc::new(ClipboardService::new(db.clone()).with_pause(Arc::clone(&pause)).with_events(clip_tx));
         // an in-memory fallback starts empty: nothing to clean up
@@ -441,6 +449,8 @@ fn run_gtk_app(args: Vec<String>) {
             Rc::new(move || {
                 let mut status = alerts::tray_status(&state.borrow(), alerts::now(), menew_core::current_language());
                 status.paused = svc.is_paused();
+                status.clipboard_enabled = clipboard_enabled;
+                status.actions_enabled = actions_enabled;
                 status.update = upd.pending_version();
                 status.auto_update = upd.auto_enabled();
                 status.metrics = metrics.borrow().0.clone();
@@ -469,12 +479,16 @@ fn run_gtk_app(args: Vec<String>) {
             let (c1, c2) = (Rc::clone(&control), Rc::clone(&control));
             menew_ui::ClipHooks {
                 pause: Rc::new(move |m| {
-                    s1.pause(m);
-                    c1.borrow_mut().sync();
+                    if clipboard_enabled {
+                        s1.pause(m);
+                        c1.borrow_mut().sync();
+                    }
                 }),
                 resume: Rc::new(move || {
-                    s2.resume();
-                    c2.borrow_mut().sync();
+                    if clipboard_enabled {
+                        s2.resume();
+                        c2.borrow_mut().sync();
+                    }
                 }),
                 is_paused: Rc::new(move || s3.is_paused()),
                 expect_own: Rc::new(move |k, skip| s4.expect_own_write(k, skip)),
@@ -487,7 +501,7 @@ fn run_gtk_app(args: Vec<String>) {
         };
         // the notes: content of the protected ones in the Secret Service, the user asked through polkit
         let vault: Rc<dyn menew_core::notes::Vault> = Rc::new(menew_clipboard::secrets::SecretServiceVault);
-        let notes_store = menew_core::notes::NotesStore::load_default(vault);
+        let notes_store = if notes_enabled { menew_core::notes::NotesStore::load_default(vault) } else { menew_core::notes::NotesStore::in_memory(vault) };
         let notes = menew_ui::notes_view::NotesApp::new(application, notes_store, Arc::new(menew_clipboard::secrets::PolkitAuthenticator));
         // the settings window: config.json with a way to change it, plus the welcome and the update check
         let settings = menew_ui::settings::SettingsWindow::new(
@@ -528,7 +542,7 @@ fn run_gtk_app(args: Vec<String>) {
         let cmds = commands::Commands::new(Rc::clone(&palette), Arc::clone(&rt_startup));
         // `note.new` (the Ctrl+Alt+J shortcut and `menew run note.new`) opens a new note
         cmds.add_runner(Rc::new(move |c: &str| {
-            if c != "note.new" {
+            if c != "note.new" || !notes_enabled {
                 return false;
             }
             notes.new_note();
@@ -703,6 +717,9 @@ fn run_gtk_app(args: Vec<String>) {
                         Err(e) => warn!("Tray: failed to clear clipboard history: {}", e),
                     },
                     TrayCommand::TogglePause => {
+                        if !clipboard_enabled {
+                            continue;
+                        }
                         if tray_svc.is_paused() {
                             tray_svc.resume();
                         } else {
@@ -782,6 +799,11 @@ fn run_gtk_app(args: Vec<String>) {
             }
         }
 
+        if matches!(action, Action::Capture | Action::CaptureFull | Action::CaptureText | Action::QrScan | Action::QrShow(_) | Action::QrWifi)
+            && p_cmd.borrow().as_ref().is_some_and(|palette| !palette.actions_enabled())
+        {
+            return 0;
+        }
         match action {
             Action::Quit => app_cmd.quit(),
             Action::StayHidden => {}
@@ -839,7 +861,7 @@ fn run_gtk_app(args: Vec<String>) {
             }
             Action::ShowNotes => {
                 if let Some(palette) = p_cmd.borrow().as_ref() {
-                    palette.notes().show();
+                    if palette.notes_enabled() { palette.notes().show(); }
                 }
             }
             Action::ShowSettings => {

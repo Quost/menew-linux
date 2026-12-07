@@ -118,7 +118,7 @@ To show metrics in the tray (CPU, memory, network, disk, battery, a CPU graph), 
 
 ### ⚙️ Settings: `menew settings`
 
-One window for what used to mean editing `config.json`: the interface language (follow the system, or English, Portuguese, German, Spanish or Chinese), start at login, what happens after picking a clipboard entry (copy and paste, or only copy), how many entries are kept and for how long, reading the text inside copied images, apps that are never saved, the automatic update check and the metrics in the tray. Everything is saved as you change it; the language, the clipboard options and the tray metrics are read when Menew starts, so they apply at the next start. It also opens from the palette ("settings") and the tray menu.
+One window for what used to mean editing `config.json`: the interface language (follow the system, or English, Portuguese, German, Spanish or Chinese), start at login, what happens after picking a clipboard entry (copy and paste, or only copy), how many entries are kept and for how long, reading the text inside copied images, apps that are never saved, the automatic update check and the metrics in the tray. Everything is saved as you change it; the language, the clipboard options and the tray metrics are read when Menew starts, so they apply at the next start. The window also lets you manage world clocks and quick links, turn the clipboard, quick actions and notes modules on or off, and choose which global shortcuts Menew registers. World clock, quick link, module and shortcut changes apply after restarting Menew. It also opens from the palette ("settings") and the tray menu.
 
 ## Everything else
 

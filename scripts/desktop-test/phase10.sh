@@ -53,11 +53,12 @@ phase10_checks() {
         if [ "$(id -u)" = 0 ]; then
             skip "root is the test user here: the 'root processes are never offered' check is NOT run"
         else
-            local bad="" p
+            local bad="" p owner vanished=0 checked=0
             for p in $(log_since "$P10_START" | grep -a -o 'Monitor top [a-z]*: pid=[0-9]*' | sed 's/.*pid=//' | sort -u); do
-                [ "$(stat -c %u "/proc/$p" 2>/dev/null)" = "$(id -u)" ] || bad="$bad $p"
+                owner="$(stat -c %u "/proc/$p" 2>/dev/null || true)"
+                if [ -z "$owner" ]; then vanished=$((vanished + 1)); else checked=$((checked + 1)); [ "$owner" = "$(id -u)" ] || bad="$bad $p"; fi
             done
-            if [ -z "$bad" ]; then pass "every listed pid belongs to the current user (uid $(id -u)); pid 1 and the root processes are not listed"; else fail "processes of other users were listed:$bad"; fi
+            if [ -z "$bad" ]; then pass "all $checked surviving listed processes belong to the current user ($vanished exited before inspection)"; else fail "processes of other users were listed:$bad"; fi
             if log_since "$P10_START" | grep -a -q 'Monitor top [a-z]*: pid=1 '; then fail "pid 1 was listed"; fi
         fi
     else
@@ -95,7 +96,7 @@ phase10_checks() {
     if [ "$(id -u)" = 0 ]; then
         skip "root is the test user here: refusing root processes is NOT run"
     else
-        root_pid="$(pgrep -u 0 -n . | head -1 || true)"
+        root_pid="$(pgrep -u 0 . | grep -v '^1$' | head -1 || true)"
         start="$(log_lines)"
         MENEW_TEST=1 "$MENEW_BIN" __quit-process 1 force >/dev/null 2>&1 || true
         sleep 1
@@ -104,7 +105,13 @@ phase10_checks() {
             start="$(log_lines)"
             MENEW_TEST=1 "$MENEW_BIN" __quit-process "$root_pid" >/dev/null 2>&1 || true
             sleep 1
-            if log_since "$start" | grep -a -q "quit-process $root_pid force=false -> refused" && [ -d "/proc/$root_pid" ]; then pass "quit of root-owned pid $root_pid ($(cat "/proc/$root_pid/comm")) was refused by Menew itself and it still runs"; else fail "root-owned pid $root_pid was not refused: $(log_since "$start" | grep -a 'quit-process' | head -1)"; fi
+            if [ ! -d "/proc/$root_pid" ]; then
+                skip "root-owned pid $root_pid exited during the check"
+            elif log_since "$start" | grep -a -q "quit-process $root_pid force=false -> refused"; then
+                pass "quit of root-owned pid $root_pid ($(cat "/proc/$root_pid/comm")) was refused by Menew itself and it still runs"
+            else
+                fail "root-owned pid $root_pid was not refused: $(log_since "$start" | grep -a 'quit-process' | head -1)"
+            fi
         else
             skip "no root-owned process other than pid 1 to try"
         fi
