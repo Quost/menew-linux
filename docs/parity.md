@@ -162,6 +162,22 @@ Licence: GPL-3.0-only, the same as the Mac app; name and icon under `TRADEMARK.m
 | Next meeting with Join | ✅ | 🔁 | | Evolution Data Server (GNOME) / Akonadi (KDE). |
 | Liquid Glass design | ✅ | ❌ | | libadwaita styling instead. |
 
+## Added to the Mac after the port started (not yet tracked here)
+
+These Mac features had no row. Status is Linux today; decide R1 or later for each. Mac source files in parentheses.
+
+| Feature | Mac | Linux | R1 | Notes |
+|---|---|---|---|---|
+| AI agents monitor: Claude Code, Codex, Gemini and more, sessions, "waiting for you", plan limits, usage and cost (`AgentHub.swift`, `AgentSources.swift`, `AgentUsage.swift`) | ✅ | ⬜ | | Plain log reading (`~/.claude`, `~/.codex`, `~/.gemini`) plus hooks: portable, and the Linux audience is developers. Candidate for the Linux differentiator. Needs an agent-hook contract shared with the Mac. |
+| MCP server for agents (`MCPServer.swift`, `MCPHTTP.swift`) | ✅ | ⬜ | | Local-only (127.0.0.1) with a key, off by default, same rules as the Mac. |
+| Secret sharing, encrypted file for a contact (`SecretShare.swift`) | ✅ | ⬜ | | Ed25519 is already a dependency (`ed25519-compact`); key storage in Secret Service. |
+| Hide menu bar icons (`MenuBarHider`) | ✅ | ❌ | | Tray layout belongs to the desktop shell. |
+| Now playing (Spotify, Music) in the notch (`NowPlaying`) | ✅ | 🔁 | | MPRIS over D-Bus, shown in the tray tooltip or the window. |
+| Favorites / folders as menus (`Favorites`) | ✅ | ⬜ | | |
+| Meetings: next meeting and Join (`Meetings.swift`) | ✅ | 🔁 | | See "Next meeting with Join" above (Evolution Data Server / Akonadi). |
+| Report a problem (`Feedback.swift`) | ✅ | ⬜ | | Pre-filled GitHub issue; should attach the local diagnostics bundle once it exists. |
+| System report (`SystemReport`) | ✅ | ⬜ | | |
+
 ## Release 1 summary
 
 Done: the command palette with the behaviour of the Mac app (apps, recent picks, math, conversions, currency on Enter, time zones, text transforms, dev tools, quick links, emoji, timers and alarms with the countdown in the tray, focus, script commands; spec and test vectors in `docs/palette-spec.md`), text clipboard with search/pins/password filter, tray basics, autostart (on for new users, like the Mac), packaging (.deb verified; AppImage being fixed).
