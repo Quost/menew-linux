@@ -14,6 +14,24 @@
     <p>Everything stays on your machine: no telemetry, no analytics and no account. The only network requests are an optional update check (on by default, can be switched off) and a currency rate lookup when you ask for a conversion.</p>
   </description>
   <launchable type="desktop-id">app.menew.Menew.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Command palette</caption>
+      <image type="source">https://raw.githubusercontent.com/Quost/menew-linux/main/docs/assets/palette-light.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Clipboard history</caption>
+      <image type="source">https://raw.githubusercontent.com/Quost/menew-linux/main/docs/assets/clipboard-light.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Screenshot editor</caption>
+      <image type="source">https://raw.githubusercontent.com/Quost/menew-linux/main/docs/assets/capture-editor-light.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>System monitor</caption>
+      <image type="source">https://raw.githubusercontent.com/Quost/menew-linux/main/docs/assets/monitor-light.png</image>
+    </screenshot>
+  </screenshots>
   <icon type="stock">menew</icon>
   <url type="homepage">https://menew.pururucos.com.br</url>
   <developer id="app.menew">
