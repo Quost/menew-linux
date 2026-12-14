@@ -199,7 +199,7 @@ Every file in `~/.local/share/menew/scripts` (shell, Python, Node, Ruby) becomes
 <details>
 <summary>🔔 <b>Tray icon and start at login</b></summary>
 
-The tray has Open palette, Clipboard history, Clear history (keeps pinned entries), Start at login and Quit. **Start at login** is opt-in (off by default): it creates `~/.config/autostart/menew.desktop`, and unchecking it in the tray removes the file again.
+The tray has Open palette, Clipboard history, Clear history (keeps pinned entries), Start at login and Quit. **Start at login** is turned on by the first-run setup for a new user (you can switch it off in the tray, the palette or the settings window): it creates `~/.config/autostart/menew.desktop`, and unchecking it in the tray removes the file again.
 
 </details>
 
