@@ -75,6 +75,8 @@ impl ClipHooks {
 }
 
 #[cfg(target_os = "linux")]
+pub mod a11y;
+#[cfg(target_os = "linux")]
 pub mod snapshot;
 #[cfg(target_os = "linux")]
 pub mod notes_view;
