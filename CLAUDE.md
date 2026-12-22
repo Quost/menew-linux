@@ -22,10 +22,10 @@ Native Linux productivity utility built in Rust (GTK4 + Libadwaita). Separate re
 - **Global Shortcuts**: Handled via `org.freedesktop.portal.GlobalShortcuts` (`ashpd`). Default shortcut is `Ctrl+Alt+Space` (to avoid conflicting with GNOME's `Super+Space`). If the portal is unavailable (such as on GNOME 45-47), display clear user guidance to configure a custom system shortcut calling `menew toggle`.
 - **System Tray**: StatusNotifierItem via `ksni`. Works out of the box on KDE; requires AppIndicator extension on GNOME (`gnome-shell-extension-appindicator`).
 - **Clipboard Architecture**:
-  - On KDE Plasma: Native Wayland data-control listener (`ext-data-control` / `wlr-data-control`).
+  - On KDE Plasma: a `wl-paste --watch` subprocess (`crates/menew-clipboard/src/lib.rs`). A native Wayland data-control listener (`ext-data-control` / `wlr-data-control`) is the goal, not done yet; "Ignore apps" does not work on KDE until then.
   - On GNOME Wayland: Mutter blocks background clipboard reads. Clipboard history requires the Menew GNOME Shell Extension, which communicates with the daemon over D-Bus (`org.menew.ClipboardService`).
 - **Virtual Paste Simulation**:
-  - `uinput` (`/dev/uinput`) or `org.freedesktop.portal.RemoteDesktop` (`libei`).
+  - `uinput` (`/dev/uinput`) only, opt-in, needs the `input` group (`data/60-menew-uinput.rules`). The `org.freedesktop.portal.RemoteDesktop` (`libei`) path is planned, not implemented.
 - **Updates**: `crates/menew-core/src/updates.rs` (feed, semver, verification, install) and `crates/menew/src/updater.rs` (schedule, tray dot, window, restart). Signed with a Linux-only Ed25519 key: public key in `UPDATE_PUBLIC_KEY`, private key in the `MENEW_UPDATE_SIGNING_KEY` secret, used by `scripts/make-update-json.sh` in the `Release` workflow (which refuses to publish without it).
 - **Storage**: Local SQLite database via `rusqlite` with the `bundled` feature flag.
 - **Packaging (Planned)**: AppImage, `.deb`, and AUR first. Flatpak sandboxing is fundamentally incompatible with global background clipboard capture and window activation without extensive overrides.
@@ -37,7 +37,7 @@ Native Linux productivity utility built in Rust (GTK4 + Libadwaita). Separate re
 - `crates/menew-ui`: Command palette window and widgets using GTK4 and Libadwaita.
 - `crates/menew-tray`: System tray implementation with `ksni`.
 - `crates/menew-shortcuts`: Global shortcut listener with `ashpd`.
-- `crates/menew-clipboard`: Clipboard service and data-control/D-Bus listeners.
+- `crates/menew-clipboard`: Clipboard service: `wl-paste --watch` on KDE, D-Bus listener for the GNOME extension.
 - `crates/menew`: Main coordinator daemon and entry point.
 - `gnome-extension`: GNOME Shell extension for clipboard bridging on GNOME Wayland.
 - `docs/`: Technical findings and architecture specifications.
