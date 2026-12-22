@@ -1,3 +1,5 @@
+> Replaced by [the current plan](../plan.md).
+
 # Plan: from spike to alpha
 
 The orchestrator (Claude Opus) plans and reviews. Sonnet executes through agent-relay, one relay cycle per phase (at most 3 iterations each).
