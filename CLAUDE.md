@@ -50,3 +50,5 @@ cargo check
 cargo test
 cargo clippy
 ```
+
+When parity changes, run `python3 scripts/parity-check.py`; published parity IDs never change.
