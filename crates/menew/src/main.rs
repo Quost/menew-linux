@@ -809,7 +809,7 @@ fn run_gtk_app(args: Vec<String>) {
         if matches!(action, Action::Capture | Action::CaptureFull | Action::CaptureText | Action::QrScan | Action::QrShow(_) | Action::QrWifi)
             && p_cmd.borrow().as_ref().is_some_and(|palette| !palette.actions_enabled())
         {
-            return 0;
+            return 0.into();
         }
         match action {
             Action::Quit => app_cmd.quit(),
@@ -1013,7 +1013,7 @@ fn run_gtk_app(args: Vec<String>) {
                 }
             }
         }
-        0
+        0.into()
     });
 
     // Stop the wl-paste watcher when the primary instance shuts down
@@ -1056,7 +1056,7 @@ mod tests {
 
     #[test]
     fn version_line_has_the_alpha_version() {
-        assert_eq!(version_line(), "menew 0.1.0-alpha.3");
+        assert_eq!(version_line(), "menew 0.1.0-alpha.4");
     }
 
     #[test]

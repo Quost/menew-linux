@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.4
+
+- Restore focus before pasting queued items and give icon-only buttons accessible names.
 
 - Settings now includes editors for world clocks and quick links, module switches, and shortcut selection. World clock, quick link, module and shortcut changes apply after restarting Menew.
 
