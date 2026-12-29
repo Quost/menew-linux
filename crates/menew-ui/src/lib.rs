@@ -2081,6 +2081,18 @@ pub mod palette {
 
         pub fn paste_next(self: &Rc<Self>) {
             if !self.state.borrow().clipboard_enabled || !self.state.borrow().actions_enabled { return; }
+            // A headless Wayland compositor needs a mapped surface before it accepts
+            // the selection. Presenting and hiding in the same dispatch never maps it.
+            if !self.window.is_visible() && std::env::var("MENEW_TEST").as_deref() == Ok("1") {
+                self.test_mode_map_window();
+                let this = Rc::clone(self);
+                glib::timeout_add_local_once(Duration::from_millis(300), move || this.paste_next_ready());
+                return;
+            }
+            self.paste_next_ready();
+        }
+
+        fn paste_next_ready(self: &Rc<Self>) {
             let lang = current_language();
             loop {
                 let popped = self.state.borrow_mut().queue.paste_next();
