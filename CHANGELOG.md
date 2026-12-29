@@ -14,7 +14,7 @@
 - **GNOME:** if the Menew extension is installed but off (the rename to `menew-bridge@pururucos.com.br` only carried over an extension that was on), Menew tells you once how to turn it on.
 - The language now follows `LANGUAGE` and `LC_MESSAGES` too (in gettext's order: `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG`).
 - Cleaning up the history (the limit of entries and days, images whose file is gone) runs in one transaction, and texts sent by older GNOME extensions are saved off the D-Bus thread.
-- For developers: the crates declare `rust-version = "1.89"` (rusqlite 0.43, zbus 6 and ashpd 0.14 need it), the tray and palette strings of `i18n.rs` moved into the one table of `strings.rs`, whose test now also checks the `t("...")` keys, and `Cargo.lock` is complete again (it was missing `url` and the packages it needs, so the `--locked` release build would have failed).
+- For developers: the crates declare `rust-version = "1.92"` (GTK 0.11 and its bindings need it), the tray and palette strings of `i18n.rs` moved into the one table of `strings.rs`, whose test now also checks the `t("...")` keys, and `Cargo.lock` is complete again (it was missing `url` and the packages it needs, so the `--locked` release build would have failed).
 
 ## 0.1.0-alpha.3
 

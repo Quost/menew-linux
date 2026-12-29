@@ -12,5 +12,5 @@ resolver = "2"
 
 [workspace.package]
 version = "0.1.0-alpha.4"
-# The oldest Rust that builds the locked dependencies (rusqlite 0.43, zbus 6 and ashpd 0.14 need 1.89)
-rust-version = "1.89"
+# The oldest Rust that builds the locked dependencies (GTK 0.11 and its bindings need 1.92)
+rust-version = "1.92"

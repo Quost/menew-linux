@@ -239,7 +239,7 @@ chmod +x Menew-<version>-x86_64.AppImage
 
 GTK4 and libadwaita are bundled. The first start does the same setup; on GNOME the AppImage writes its extension to `~/.local/share/gnome-shell/extensions/`. The autostart entry points at the AppImage file, so keep it where it is.
 
-**Build from source** (needs Rust 1.89 or newer and the GTK4 and libadwaita development packages):
+**Build from source** (needs Rust 1.92 or newer and the GTK4 and libadwaita development packages):
 
 ```bash
 git clone https://github.com/Quost/menew-linux
