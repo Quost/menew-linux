@@ -610,6 +610,7 @@ struct Editor {
     start: Cell<Point>,
     /// The text being typed: where it goes and in which color.
     typing: RefCell<Option<Mark>>,
+    #[allow(deprecated)] // Keep the native chooser alive until its response callback.
     dialog: RefCell<Option<gtk4::FileChooserNative>>,
     drag_dir: RefCell<Option<PathBuf>>,
 }
