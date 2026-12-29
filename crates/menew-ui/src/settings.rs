@@ -47,7 +47,7 @@ fn toast(window: &adw::PreferencesWindow, text: &str) {
     window.add_toast(adw::Toast::new(text));
 }
 
-fn save(window: &adw::PreferencesWindow, config: &Rc<RefCell<Config>>, lang: Language) {
+pub(super) fn save(window: &adw::PreferencesWindow, config: &Rc<RefCell<Config>>, lang: Language) {
     match config.borrow().save() {
         Ok(()) => toast(window, &tr("settings_saved", lang, &[])),
         Err(e) => {
@@ -156,7 +156,10 @@ impl SettingsWindow {
         }
         actions.add(&check);
         general.add(&actions);
+        crate::settings_editors::add_controls(&window, &general, &config, lang);
         window.add(&general);
+        crate::settings_editors::add_world_clocks(&window, &config, lang);
+        crate::settings_editors::add_quick_links(&window, &config, lang);
 
         // ---- Clipboard ----
         let clipboard = adw::PreferencesPage::new();

@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.4
+
+- Restore focus before pasting queued items and give icon-only buttons accessible names.
+
+- Settings now includes editors for world clocks and quick links, module switches, and shortcut selection. World clock, quick link, module and shortcut changes apply after restarting Menew.
 
 - **Screenshots work on GNOME again.** GNOME 45 to 47 refuse a silent capture from a background app (they want to ask for the "screenshot" permission in a dialog only the app in front can show), so Menew answered "the portal refused" and saved nothing. On GNOME every capture now goes through the system picker, which needs no permission; on KDE the silent capture is still tried first and the picker is the fallback. This fixes the screenshot, "copy text from the screen" and the QR scan there.
 - **Settings window** (`menew settings`, the palette and the tray): interface language (system or one of the five), start at login, welcome and update check, the clipboard options (paste mode, entries kept, auto delete, OCR, ignored apps) and the tray metrics, instead of editing `config.json` by hand. The language, the clipboard options and the tray metrics are read at startup, so they apply the next time Menew starts.
@@ -10,7 +14,7 @@
 - **GNOME:** if the Menew extension is installed but off (the rename to `menew-bridge@pururucos.com.br` only carried over an extension that was on), Menew tells you once how to turn it on.
 - The language now follows `LANGUAGE` and `LC_MESSAGES` too (in gettext's order: `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LANG`).
 - Cleaning up the history (the limit of entries and days, images whose file is gone) runs in one transaction, and texts sent by older GNOME extensions are saved off the D-Bus thread.
-- For developers: the crates declare `rust-version = "1.89"` (rusqlite 0.43, zbus 6 and ashpd 0.14 need it), the tray and palette strings of `i18n.rs` moved into the one table of `strings.rs`, whose test now also checks the `t("...")` keys, and `Cargo.lock` is complete again (it was missing `url` and the packages it needs, so the `--locked` release build would have failed).
+- For developers: the crates declare `rust-version = "1.92"` (GTK 0.11 and its bindings need it), the tray and palette strings of `i18n.rs` moved into the one table of `strings.rs`, whose test now also checks the `t("...")` keys, and `Cargo.lock` is complete again (it was missing `url` and the packages it needs, so the `--locked` release build would have failed).
 
 ## 0.1.0-alpha.3
 

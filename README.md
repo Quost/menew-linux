@@ -36,7 +36,7 @@
   </picture>
 </p>
 
-> **Status: early preview ([0.1.0-alpha.3](https://github.com/Quost/menew-linux/releases), for testers).** Menew for Linux is the port of [Menew for Mac](https://github.com/Quost/menew), and only part of the Mac app exists here so far: the command palette, the clipboard history, notes, screenshots, text from the screen and QR codes, and the system monitor. The first release will come when the core of the Mac app is ported. [docs/parity.md](docs/parity.md) lists every Mac feature and its Linux status. Everything described below works today, on headless GNOME Shell 46 and KWin 5.27 sessions; it has not been tested on a real desktop yet.
+> **Status: early preview ([0.1.0-alpha.4](https://github.com/Quost/menew-linux/releases), for testers).** Menew for Linux is the port of [Menew for Mac](https://github.com/Quost/menew), and only part of the Mac app exists here so far: the command palette, the clipboard history, notes, screenshots, text from the screen and QR codes, and the system monitor. The first release will come when the core of the Mac app is ported. [docs/parity.md](docs/parity.md) lists every Mac feature and its Linux status. Everything described below works today, on headless GNOME Shell 46 and KWin 5.27 sessions; it has not been tested on a real desktop yet.
 
 ## Highlights
 
@@ -118,7 +118,7 @@ To show metrics in the tray (CPU, memory, network, disk, battery, a CPU graph), 
 
 ### ⚙️ Settings: `menew settings`
 
-One window for what used to mean editing `config.json`: the interface language (follow the system, or English, Portuguese, German, Spanish or Chinese), start at login, what happens after picking a clipboard entry (copy and paste, or only copy), how many entries are kept and for how long, reading the text inside copied images, apps that are never saved, the automatic update check and the metrics in the tray. Everything is saved as you change it; the language, the clipboard options and the tray metrics are read when Menew starts, so they apply at the next start. It also opens from the palette ("settings") and the tray menu.
+One window for what used to mean editing `config.json`: the interface language (follow the system, or English, Portuguese, German, Spanish or Chinese), start at login, what happens after picking a clipboard entry (copy and paste, or only copy), how many entries are kept and for how long, reading the text inside copied images, apps that are never saved, the automatic update check and the metrics in the tray. Everything is saved as you change it; the language, the clipboard options and the tray metrics are read when Menew starts, so they apply at the next start. The window also lets you manage world clocks and quick links, turn the clipboard, quick actions and notes modules on or off, and choose which global shortcuts Menew registers. World clock, quick link, module and shortcut changes apply after restarting Menew. It also opens from the palette ("settings") and the tray menu.
 
 ## Everything else
 
@@ -199,7 +199,7 @@ Every file in `~/.local/share/menew/scripts` (shell, Python, Node, Ruby) becomes
 <details>
 <summary>🔔 <b>Tray icon and start at login</b></summary>
 
-The tray has Open palette, Clipboard history, Clear history (keeps pinned entries), Start at login and Quit. **Start at login** is opt-in (off by default): it creates `~/.config/autostart/menew.desktop`, and unchecking it in the tray removes the file again.
+The tray has Open palette, Clipboard history, Clear history (keeps pinned entries), Start at login and Quit. **Start at login** is turned on by the first-run setup for a new user (you can switch it off in the tray, the palette or the settings window): it creates `~/.config/autostart/menew.desktop`, and unchecking it in the tray removes the file again.
 
 </details>
 
@@ -239,7 +239,7 @@ chmod +x Menew-<version>-x86_64.AppImage
 
 GTK4 and libadwaita are bundled. The first start does the same setup; on GNOME the AppImage writes its extension to `~/.local/share/gnome-shell/extensions/`. The autostart entry points at the AppImage file, so keep it where it is.
 
-**Build from source** (needs Rust 1.89 or newer and the GTK4 and libadwaita development packages):
+**Build from source** (needs Rust 1.92 or newer and the GTK4 and libadwaita development packages):
 
 ```bash
 git clone https://github.com/Quost/menew-linux

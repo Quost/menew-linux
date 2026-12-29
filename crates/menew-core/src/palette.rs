@@ -304,9 +304,15 @@ pub const MAX_RESULTS: usize = 40;
 /// Items for the empty search and for any text typed. `clip_search` returns the clipboard history
 /// entries matching a text (the caller owns the database).
 pub fn results(ctx: &PaletteContext, raw: &str, clip_search: &dyn Fn(&str) -> Vec<ClipHit>) -> Vec<PaletteItem> {
+    results_filtered(ctx, raw, clip_search, &|_| true)
+}
+
+/// Search after excluding unavailable commands, before applying suggestion and result limits.
+pub fn results_filtered(ctx: &PaletteContext, raw: &str, clip_search: &dyn Fn(&str) -> Vec<ClipHit>, available: &dyn Fn(&PaletteItem) -> bool) -> Vec<PaletteItem> {
     let lang = ctx.lang;
     let q = fold(raw.trim());
     let mut pool = commands(ctx);
+    pool.retain(available);
 
     if q.is_empty() {
         // no search: recents first, then suggestions, then examples of what can be typed

@@ -18,10 +18,10 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-libadwaita = { version = "0.7", package = "libadwaita", features = ["v1_5"] }
-gtk4 = { version = "0.9", package = "gtk4" }
-zbus = { version = "5", default-features = false, features = ["tokio"] }
 ashpd = { version = "0.14", default-features = false, features = ["tokio", "tracing", "screenshot"] }
+zbus = { version = "6", default-features = false, features = ["tokio", "proxy", "service"] }
+libadwaita = { version = "0.9", package = "libadwaita", features = ["v1_5"] }
+gtk4 = { version = "0.11", package = "gtk4" }
 
 [package.metadata.deb]
 name = "menew"

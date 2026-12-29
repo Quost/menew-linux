@@ -97,3 +97,5 @@ Needs Cantarell, the Adwaita icons, Noto Color Emoji and, for Chinese, a CJK fon
 ## Reporting bugs
 
 Open an issue with your distribution, desktop (GNOME/KDE, Wayland/X11), Menew version (`menew --version`) and the steps to reproduce.
+
+When parity changes, run `python3 scripts/parity-check.py`; published parity IDs never change.

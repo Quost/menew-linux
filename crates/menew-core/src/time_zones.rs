@@ -149,6 +149,46 @@ pub fn named_zone(id: &str) -> Option<Zone> {
     zone_exists(id).then(|| Zone::Named(id.to_string()))
 }
 
+/// Add an installed zone once, preserving the user's ordering. The Mac imposes no list limit.
+pub fn add_world_clock(clocks: &mut Vec<String>, id: &str) -> bool {
+    if !zone_exists(id) || clocks.iter().any(|clock| clock == id) {
+        return false;
+    }
+    clocks.push(id.to_string());
+    true
+}
+
+/// Move a clock by one position, if both positions exist.
+pub fn move_world_clock(clocks: &mut [String], index: usize, up: bool) -> bool {
+    let other = if up { index.checked_sub(1) } else { index.checked_add(1) };
+    match other {
+        Some(other) if index < clocks.len() && other < clocks.len() => {
+            clocks.swap(index, other);
+            true
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+
+    #[test]
+    fn world_clock_list_validates_and_reorders() {
+        let mut clocks = Vec::new();
+        assert!(add_world_clock(&mut clocks, "UTC"));
+        assert!(!add_world_clock(&mut clocks, "UTC"));
+        assert!(!add_world_clock(&mut clocks, "../invalid"));
+        assert!(add_world_clock(&mut clocks, "Europe/Lisbon"));
+        assert!(move_world_clock(&mut clocks, 1, true));
+        assert_eq!(clocks, ["Europe/Lisbon", "UTC"]);
+        assert!(!move_world_clock(&mut clocks, 0, true));
+        assert!(!move_world_clock(&mut clocks, 1, false));
+        assert!(!move_world_clock(&mut clocks, usize::MAX, false));
+    }
+}
+
 /// Identifiers of the tz database (`Region/City`), sorted.
 fn known_ids() -> &'static Vec<String> {
     static IDS: OnceLock<Vec<String>> = OnceLock::new();
@@ -212,7 +252,12 @@ pub fn search(text: &str) -> Vec<Zone> {
     }
     for id in known_ids() {
         let city = city_of(id);
-        if city.starts_with(&q) || city.contains(&format!(" {q}")) {
+        let translated = [Language::En, Language::Pt, Language::De, Language::Es, Language::Zh]
+            .iter().any(|lang| {
+                let label = fold(&self::city(&Zone::Named(id.clone()), *lang));
+                label.starts_with(&q) || label.contains(&format!(" {q}"))
+            });
+        if city.starts_with(&q) || city.contains(&format!(" {q}")) || translated {
             let z = Zone::Named(id.clone());
             if !out.contains(&z) {
                 out.push(z);
@@ -495,6 +540,14 @@ mod tests {
         assert_eq!(city(&named("America/Sao_Paulo"), Language::En), "São Paulo");
         assert_eq!(city(&named("America/New_York"), Language::Pt), "Nova York");
         assert_eq!(city(&named("America/Denver"), Language::En), "Denver");
+    }
+
+    #[test]
+    fn settings_search_finds_localized_city_names() {
+        for lang in [Language::En, Language::Pt, Language::De, Language::Es, Language::Zh] {
+            let tokyo = named("Asia/Tokyo");
+            assert!(search(&city(&tokyo, lang)).contains(&tokyo));
+        }
     }
 
     #[test]

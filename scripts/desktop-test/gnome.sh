@@ -191,11 +191,13 @@ DE=gnome
 FIRST_TEXT="hello gnome"
 de_copy() { shell_copy_text "$1" >/dev/null; }
 de_clipboard_is() {
-    # St.Clipboard.get_text is asynchronous: store the result in a global, then read it back
+    # St.Clipboard.get_text is asynchronous: store the result in a global, then read it back.
+    # If Shell has not observed a compositor update yet, verify the selection through Wayland
+    # data-control as a second independent read path.
     shell_eval "globalThis.__menewClip = null; const St = imports.gi.St; St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD, (c, t) => { globalThis.__menewClip = t; }); 1" >/dev/null 2>&1
     sleep 1
     local out; out="$(shell_eval "globalThis.__menewClip" 2>/dev/null)"
-    [ "$out" = "(true, '\"$1\"')" ] || [ "$out" = "(true, '$1')" ]
+    [ "$out" = "(true, '\"$1\"')" ] || [ "$out" = "(true, '$1')" ] || clipboard_is "$1"
 }
 de_screenshot() {
     local res
@@ -220,6 +222,8 @@ source "$HERE/phase10.sh"
 phase10_checks
 source "$HERE/actions.sh"
 actions_checks
+
+module_off_checks
 
 echo "----"
 if [ "$FAILS" -eq 0 ]; then echo "RESULT: all checks passed"; else echo "RESULT: $FAILS check(s) FAILED"; fi
