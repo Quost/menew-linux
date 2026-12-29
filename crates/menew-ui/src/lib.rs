@@ -196,7 +196,7 @@ pub mod palette {
     /// read the file is the `Exec` line run directly (and that child is reaped by a thread).
     fn launch_app(app: &menew_core::DesktopApp) {
         let context = gdk::Display::default().map(|d| d.app_launch_context());
-        match gio::DesktopAppInfo::from_filename(&app.file_path) {
+        match gio_unix::DesktopAppInfo::from_filename(&app.file_path) {
             Some(info) => {
                 if let Err(e) = info.launch(&[], context.as_ref()) {
                     tracing::error!("Failed to launch app {}: {}", app.name, e);

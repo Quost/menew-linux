@@ -12,6 +12,7 @@ chrono = "0.4"
 tracing = "0.1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-gtk4 = { version = "0.11", package = "gtk4" }
+gtk4 = { version = "0.11", package = "gtk4", features = ["v4_10"] }
+gio-unix = "0.22"
 libadwaita = { version = "0.9", package = "libadwaita", features = ["v1_5"] }
 pangocairo = "0.22"
