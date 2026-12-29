@@ -773,7 +773,7 @@ pub mod sys {
                 let c = |n: &str| num(&dir.join(n)).unwrap_or(0.0) / 1e6;
                 (c("charge_now") * volts, c("charge_full") * volts, c("current_now").abs() * volts)
             };
-            let capacity = num(&dir.join("capacity")).map(|c| c as u8).or_else(|| if full > 0.0 { Some((now * 100.0 / full) as u8) } else { None })?;
+            let capacity = num(&dir.join("capacity")).map(|c| c as u8).or(if full > 0.0 { Some((now * 100.0 / full) as u8) } else { None })?;
             return Some(parse_battery(&BatteryReading {
                 capacity,
                 status: status.trim(),
