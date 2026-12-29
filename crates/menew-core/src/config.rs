@@ -6,6 +6,21 @@ use crate::quick_links::QuickLink;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+/// Feature modules enabled at startup. Missing keys preserve the historical defaults.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Modules {
+    pub clipboard: bool,
+    pub actions: bool,
+    pub notes: bool,
+}
+
+impl Default for Modules {
+    fn default() -> Self {
+        Self { clipboard: true, actions: true, notes: true }
+    }
+}
+
 /// How a clipboard entry is delivered to the previously focused application.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum PasteMode {
@@ -21,6 +36,9 @@ pub enum PasteMode {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    pub modules: Modules,
+    /// Shortcut IDs explicitly disabled by the user. Unknown IDs are retained.
+    pub disabled_shortcuts: Vec<String>,
     pub paste_mode: PasteMode,
     /// Quick links of the palette (`{q}` is where the typed text goes). When the key is missing the
     /// default list of the Mac app is used; when present it replaces that list.
@@ -54,6 +72,8 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            modules: Modules::default(),
+            disabled_shortcuts: Vec::new(),
             paste_mode: PasteMode::Auto,
             quick_links: None,
             world_clocks: vec![],
@@ -143,6 +163,18 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modules_and_shortcuts_default_and_round_trip() {
+        let old: Config = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.modules, Modules::default());
+        assert!(old.disabled_shortcuts.is_empty());
+        let partial: Config = serde_json::from_str(r#"{"modules":{"clipboard":false}}"#).unwrap();
+        assert!(!partial.modules.clipboard);
+        assert!(partial.modules.actions && partial.modules.notes);
+        let cfg = Config { modules: partial.modules, disabled_shortcuts: vec!["capture".into()], ..old };
+        assert_eq!(serde_json::from_str::<Config>(&serde_json::to_string(&cfg).unwrap()).unwrap(), cfg);
+    }
 
     #[test]
     fn load_existing_refuses_a_broken_file() {

@@ -29,6 +29,7 @@ pub struct Commands {
     palette: Rc<menew_ui::PaletteWindow>,
     rt: Arc<tokio::runtime::Runtime>,
     desktop: Desktop,
+    actions_enabled: bool,
     tools: RefCell<ToolState>,
     pub awake: RefCell<KeepAwake>,
     providers: RefCell<Vec<Provider>>,
@@ -47,6 +48,7 @@ impl Commands {
             palette,
             rt,
             desktop: Desktop::detect(),
+            actions_enabled: menew_core::Config::load().modules.actions,
             tools: RefCell::new(ToolState::default()),
             awake: RefCell::new(KeepAwake::default()),
             providers: RefCell::new(vec![]),
@@ -116,10 +118,10 @@ impl Commands {
     /// The items for the text typed.
     pub fn items(&self, raw: &str) -> Vec<PaletteItem> {
         let lang = current_language();
-        let mut out = qa::items(&self.tools(), lang);
-        out.extend(menew_core::windows::items(lang));
+        let mut out = if self.actions_enabled { qa::items(&self.tools(), lang) } else { Vec::new() };
+        if self.actions_enabled { out.extend(menew_core::windows::items(lang)); }
         let q = raw.trim();
-        if !q.is_empty() {
+        if self.actions_enabled && !q.is_empty() {
             let apps = self.palette.apps();
             let never = menew_core::Config::load().never_quit;
             out.extend(qa::typed_items(q, &|| qa::running_apps(&apps, &never), &qa::listening_ports, lang));
@@ -142,6 +144,7 @@ impl Commands {
             Some((n, a)) => (n, Some(a)),
             None => (cmd, None),
         };
+        if !self.actions_enabled && (name.starts_with("qa.") || (name.starts_with("win.") && name != "win.open")) { return; }
         match name {
             "qa.mic" => match qa::toggle_mute(true) {
                 Some(m) => {

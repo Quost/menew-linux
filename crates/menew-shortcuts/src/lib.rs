@@ -28,6 +28,20 @@ pub const COMMAND_SHORTCUTS: [(&str, &str, &str, &str); 7] = [
     ("new_note", "sc_new_note", "Control+Alt+J", "note.new"),
 ];
 
+/// Whether a shortcut is enabled by the saved choices and its owning module.
+pub fn shortcut_enabled(config: &menew_core::Config, id: &str) -> bool {
+    if config.disabled_shortcuts.iter().any(|disabled| disabled == id) {
+        return false;
+    }
+    match id {
+        "toggle_clipboard" => config.modules.clipboard,
+        "paste_next" => config.modules.clipboard && config.modules.actions,
+        "capture" | "capture_text" | "mute_mic" | "snap_left" | "snap_right" | "snap_top" | "snap_bottom" | "snap_max" => config.modules.actions,
+        "new_note" => config.modules.notes,
+        _ => true,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PortalShortcutStatus {
     Success(Vec<String>),
@@ -89,9 +103,22 @@ mod linux_impl {
         let capture_text_shortcut = NewShortcut::new("capture_text", menew_core::strings::tr("shortcut_capture_text_desc", lang, &[]))
             .preferred_trigger(Some("Control+Alt+Shift+T"));
 
-        let mut all = vec![shortcut, clipboard_shortcut, paste_next_shortcut, capture_shortcut, capture_text_shortcut];
+        let config = menew_core::Config::load();
+        let mut all = Vec::new();
+        for (id, shortcut) in [
+            ("toggle_palette", shortcut), ("toggle_clipboard", clipboard_shortcut),
+            ("paste_next", paste_next_shortcut), ("capture", capture_shortcut),
+            ("capture_text", capture_text_shortcut),
+        ] {
+            if shortcut_enabled(&config, id) { all.push(shortcut); }
+        }
         for (id, key, trigger, _) in COMMAND_SHORTCUTS {
-            all.push(NewShortcut::new(id, menew_core::strings::tr(key, lang, &[])).preferred_trigger(Some(trigger)));
+            if shortcut_enabled(&config, id) {
+                all.push(NewShortcut::new(id, menew_core::strings::tr(key, lang, &[])).preferred_trigger(Some(trigger)));
+            }
+        }
+        if all.is_empty() {
+            return PortalShortcutStatus::Success(Vec::new());
         }
         let response = match global_shortcuts
             .bind_shortcuts(&session, &all, None, BindShortcutsOptions::default())
@@ -126,6 +153,7 @@ mod linux_impl {
             while let Some(event) = activated_stream.next().await {
                 let shortcut_id = event.shortcut_id();
                 info!("Portal shortcut triggered: {}", shortcut_id);
+                if !shortcut_enabled(&config, shortcut_id) { continue; }
                 match shortcut_id {
                     "toggle_palette" => {
                         let _ = tx.send(ShortcutEvent::TogglePalette);
@@ -227,5 +255,33 @@ mod tests {
         assert_eq!(rx.recv().await, Some(ShortcutEvent::TogglePalette));
         assert_eq!(rx.recv().await, Some(ShortcutEvent::ToggleClipboard));
         assert_eq!(rx.recv().await, Some(ShortcutEvent::PasteNext));
+    }
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+
+    #[test]
+    fn shortcut_selection_respects_modules_and_explicit_choices() {
+        let mut config = menew_core::Config::default();
+        assert!(shortcut_enabled(&config, "toggle_clipboard"));
+        config.modules.clipboard = false;
+        config.modules.actions = false;
+        config.modules.notes = false;
+        assert!(!shortcut_enabled(&config, "toggle_clipboard"));
+        assert!(!shortcut_enabled(&config, "paste_next"));
+        assert!(!shortcut_enabled(&config, "mute_mic"));
+        assert!(!shortcut_enabled(&config, "new_note"));
+        assert!(!shortcut_enabled(&config, "capture"));
+        assert!(!shortcut_enabled(&config, "capture_text"));
+        config.modules.clipboard = true;
+        assert!(!shortcut_enabled(&config, "paste_next"));
+        config.modules.actions = true;
+        assert!(shortcut_enabled(&config, "paste_next"));
+        assert!(shortcut_enabled(&config, "capture"));
+        config.disabled_shortcuts.push("capture".into());
+        assert!(!shortcut_enabled(&config, "capture"));
+        assert!(shortcut_enabled(&config, "toggle_palette"));
     }
 }

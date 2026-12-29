@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Settings now includes editors for world clocks and quick links, module switches, and shortcut selection. World clock, quick link, module and shortcut changes apply after restarting Menew.
+
 - **Screenshots work on GNOME again.** GNOME 45 to 47 refuse a silent capture from a background app (they want to ask for the "screenshot" permission in a dialog only the app in front can show), so Menew answered "the portal refused" and saved nothing. On GNOME every capture now goes through the system picker, which needs no permission; on KDE the silent capture is still tried first and the picker is the fallback. This fixes the screenshot, "copy text from the screen" and the QR scan there.
 - **Settings window** (`menew settings`, the palette and the tray): interface language (system or one of the five), start at login, welcome and update check, the clipboard options (paste mode, entries kept, auto delete, OCR, ignored apps) and the tray metrics, instead of editing `config.json` by hand. The language, the clipboard options and the tray metrics are read at startup, so they apply the next time Menew starts.
 - **The clipboard history database has a schema version** (`PRAGMA user_version`). Each update of the schema runs in one transaction, so a failed one leaves the database as it was, and the database is first copied to `clipboard.db.v<old version>.bak` (private, like the original). The first migration replaces the index on the whole copied text (up to 20 MB a row) by an index on a hash of it, so the database is smaller while finding a repeated copy still uses an index.
