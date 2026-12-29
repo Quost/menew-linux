@@ -12,8 +12,8 @@ use menew_core::notes::{Auth, Authenticator, Vault, VaultError};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::future::Future;
-use zbus::zvariant::{Dict, OwnedObjectPath, OwnedValue, Type, Value};
-use zbus::{Connection, Proxy};
+use zbus::zvariant::Type;
+use zbus::{Connection, Dict, OwnedObjectPath, OwnedVariant, Proxy, Variant};
 
 const SS: &str = "org.freedesktop.secrets";
 const SS_PATH: &str = "/org/freedesktop/secrets";
@@ -59,7 +59,7 @@ async fn run_prompt(conn: &Connection, prompt: &OwnedObjectPath) -> Result<bool,
     let mut done = proxy.receive_signal("Completed").await.map_err(failed)?;
     proxy.call_method("Prompt", &("",)).await.map_err(failed)?;
     let msg = done.next().await.ok_or_else(|| failed("prompt closed"))?;
-    let (dismissed, _): (bool, OwnedValue) = msg.body().deserialize().map_err(failed)?;
+    let (dismissed, _): (bool, OwnedVariant) = msg.body().deserialize().map_err(failed)?;
     Ok(!dismissed)
 }
 
@@ -83,7 +83,7 @@ async fn open() -> Result<Ss<'static>, VaultError> {
     let service = Proxy::new(&conn, SS, SS_PATH, SS_SERVICE)
         .await
         .map_err(|e| VaultError::Unavailable(e.to_string()))?;
-    let opened: Result<(OwnedValue, OwnedObjectPath), _> = service.call("OpenSession", &("plain", Value::from(""))).await;
+    let opened: Result<(OwnedVariant, OwnedObjectPath), _> = service.call("OpenSession", &("plain", Variant::from(""))).await;
     let (_, session) = opened.map_err(|e| VaultError::Unavailable(e.to_string()))?;
     Ok(Ss { conn, service, session })
 }
@@ -151,9 +151,9 @@ impl Vault for SecretServiceVault {
                 return Ok(());
             }
             let attrs: HashMap<String, String> = HashMap::from([("application".to_string(), APPLICATION.to_string()), ("note".to_string(), id.to_string())]);
-            let mut props: HashMap<&str, Value> = HashMap::new();
-            props.insert("org.freedesktop.Secret.Item.Label", Value::from(label));
-            props.insert("org.freedesktop.Secret.Item.Attributes", Value::from(Dict::from(attrs)));
+            let mut props: HashMap<&str, Variant> = HashMap::new();
+            props.insert("org.freedesktop.Secret.Item.Label", Variant::from(label));
+            props.insert("org.freedesktop.Secret.Item.Attributes", Variant::from(Dict::from(attrs)));
             let proxy = Proxy::new(&ss.conn, SS, coll.as_str(), SS_COLLECTION).await.map_err(failed)?;
             let (_item, prompt): (OwnedObjectPath, OwnedObjectPath) =
                 proxy.call("CreateItem", &(props, ss.secret(text), true)).await.map_err(failed)?;
@@ -217,9 +217,9 @@ impl Authenticator for PolkitAuthenticator {
                 Ok(p) => p,
                 Err(e) => return cannot_ask(&format!("no polkit: {e}")),
             };
-            let mut subject: HashMap<&str, Value> = HashMap::new();
-            subject.insert("pid", Value::from(std::process::id()));
-            subject.insert("start-time", Value::from(start_time()));
+            let mut subject: HashMap<&str, Variant> = HashMap::new();
+            subject.insert("pid", Variant::from(std::process::id()));
+            subject.insert("start-time", Variant::from(start_time()));
             let details: HashMap<&str, &str> = HashMap::new();
             // flags: 1 = AllowUserInteraction
             let reply: Result<(bool, bool, HashMap<String, String>), _> =
