@@ -389,6 +389,13 @@ fn run_gtk_app(args: Vec<String>) {
     app.connect_startup(move |application| {
         info!("GApplication startup: primary instance initializing background services");
 
+        // Screen readers: give icon-only buttons the name of their tooltip whenever a window is shown
+        application.connect_window_added(|_, window| {
+            window.connect_map(|w| {
+                menew_ui::a11y::label_icon_buttons(w);
+            });
+        });
+
         // First run (start at login, the GNOME extension), before the database exists: opening it creates it
         let setup = setup::Setup::new(application, test_mode_env);
         *s_startup.borrow_mut() = Some(Rc::clone(&setup));
