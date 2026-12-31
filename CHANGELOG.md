@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Pasting a very long or deeply nested text into the palette (thousands of parentheses, for example) no longer crashes Menew: the calculator ignores texts over 512 characters or nested more than 200 levels.
 - For developers: `menew-core` now builds and runs its tests on Windows too, so Menew for Windows can share it. The Unix file permissions, the `date`/zoneinfo time zones, the script launcher and the AppImage/`.deb` install steps sit behind `cfg`; on Windows the zone rules come from chrono-tz (checked against the system tz database by a Linux test) and scripts run through PowerShell, `cmd` or the interpreter of their extension. Nothing changes on Linux. `scripts/check-core-windows.sh` type-checks the core for Windows from Linux.
 
 ## 0.1.0-alpha.4
