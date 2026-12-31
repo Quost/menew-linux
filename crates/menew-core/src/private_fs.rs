@@ -1,7 +1,12 @@
 //! Folders and files only this user can read: the data folder (`~/.local/share/menew`) holds the
 //! clipboard history, the notes and the snippets, so it is 0700 and its files are 0600, whatever the umask.
+//!
+//! On Windows the data folder is under `%APPDATA%`, whose inherited ACL already gives access only to the
+//! user, SYSTEM and the administrators, so the same functions create and write normally there and
+//! `tighten_data_dir` has nothing to do.
 
 use std::io::Write;
+#[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
@@ -18,12 +23,18 @@ pub fn create_private_dir(dir: &Path) -> std::io::Result<()> {
             std::fs::create_dir_all(parent)?;
         }
     }
-    match std::fs::DirBuilder::new().mode(DIR_MODE).create(dir) {
+    #[cfg(unix)]
+    let created = std::fs::DirBuilder::new().mode(DIR_MODE).create(dir);
+    #[cfg(not(unix))]
+    let created = std::fs::create_dir(dir);
+    match created {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && dir.is_dir() => {}
         Err(e) => return Err(e),
     }
-    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(DIR_MODE))
+    #[cfg(unix)]
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(DIR_MODE))?;
+    Ok(())
 }
 
 /// Write `data` to `path` atomically (a temporary file next to it, then a rename) with mode 0600.
@@ -32,8 +43,13 @@ pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     name.push(".tmp");
     let tmp = path.with_file_name(name);
     let result = (|| {
-        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(FILE_MODE).open(&tmp)?;
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        options.mode(FILE_MODE);
+        let mut f = options.open(&tmp)?;
         // a temporary file left behind by an older version keeps its mode: set it again
+        #[cfg(unix)]
         f.set_permissions(std::fs::Permissions::from_mode(FILE_MODE))?;
         f.write_all(data)?;
         f.sync_all()?;
@@ -48,7 +64,11 @@ pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
 /// Create an empty file with mode 0600 if `path` does not exist yet (so SQLite, which gives its journal
 /// files the mode of the database, keeps them private too).
 pub fn ensure_private_file(path: &Path) -> std::io::Result<()> {
-    match std::fs::OpenOptions::new().write(true).create_new(true).mode(FILE_MODE).open(path) {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(FILE_MODE);
+    match options.open(path) {
         Ok(_) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
         Err(e) => Err(e),
@@ -57,6 +77,12 @@ pub fn ensure_private_file(path: &Path) -> std::io::Result<()> {
 
 /// At startup: make an existing data folder 0700 and its `clipboard.db*` files 0600 (older versions
 /// created them with the umask, usually readable by everyone). A missing folder is left alone.
+#[cfg(not(unix))]
+pub fn tighten_data_dir(_dir: &Path) {}
+
+/// At startup: make an existing data folder 0700 and its `clipboard.db*` files 0600 (older versions
+/// created them with the umask, usually readable by everyone). A missing folder is left alone.
+#[cfg(unix)]
 pub fn tighten_data_dir(dir: &Path) {
     if !dir.is_dir() {
         return;
@@ -79,10 +105,30 @@ pub fn tighten_data_dir(dir: &Path) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn writes_are_atomic_and_leave_no_temporary_file() {
+        let base = tempfile::tempdir().unwrap();
+        let dir = base.path().join("share").join("menew");
+        create_private_dir(&dir).unwrap();
+        create_private_dir(&dir).unwrap();
+        let file = dir.join("config.json");
+        write_private(&file, b"{}").unwrap();
+        write_private(&file, b"{\"a\":1}").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"{\"a\":1}");
+        assert!(!dir.join("config.json.tmp").exists());
+        let db = dir.join("clipboard.db");
+        ensure_private_file(&db).unwrap();
+        std::fs::write(&db, b"x").unwrap();
+        ensure_private_file(&db).unwrap();
+        assert_eq!(std::fs::read(&db).unwrap(), b"x", "an existing file is never truncated");
+    }
+
+    #[cfg(unix)]
     fn mode(p: &Path) -> u32 {
         std::fs::metadata(p).unwrap().permissions().mode() & 0o777
     }
 
+    #[cfg(unix)]
     #[test]
     fn new_folders_and_files_are_private() {
         let base = tempfile::tempdir().unwrap();
@@ -99,6 +145,7 @@ mod tests {
         assert_eq!(mode(&db), 0o600);
     }
 
+    #[cfg(unix)]
     #[test]
     fn existing_data_folder_is_tightened() {
         let base = tempfile::tempdir().unwrap();

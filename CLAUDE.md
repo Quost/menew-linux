@@ -33,7 +33,7 @@ Native Linux productivity utility built in Rust (GTK4 + Libadwaita). Separate re
 
 ## Workspace Structure
 
-- `crates/menew-core`: Pure Rust core logic, desktop entry scanner, inline math evaluator, SQLite storage, i18n dictionary.
+- `crates/menew-core`: Pure Rust core logic, desktop entry scanner, inline math evaluator, SQLite storage, i18n dictionary. **Shared with Menew for Windows** ([Quost/menew-windows](https://github.com/Quost/menew-windows)), see below.
 - `crates/menew-ui`: Command palette window and widgets using GTK4 and Libadwaita.
 - `crates/menew-tray`: System tray implementation with `ksni`.
 - `crates/menew-shortcuts`: Global shortcut listener with `ashpd`.
@@ -43,12 +43,21 @@ Native Linux productivity utility built in Rust (GTK4 + Libadwaita). Separate re
 - `docs/`: Technical findings and architecture specifications.
 - `site/content.json`: the texts of the website page https://menew.pururucos.com.br/linux in 5 languages (`en`, `pt`, `de`, `es`, `zh`, same keys in each); its screenshots are `docs/assets/**`. The site itself is built from [Quost/menew-site](https://github.com/Quost/menew-site), which polls this repo; see `site/README.md`. When a change is visible to users, update the page texts in all 5 languages in the same pull request.
 
+## menew-core is shared with Windows
+
+Menew for Windows (Rust core + WinUI 3 interface) uses `menew-core` from this repository, so the crate must keep building and passing its tests on Windows:
+
+- Anything that only exists on Linux (`/proc`, `/sys`, `/usr/share/zoneinfo`, Unix permissions, `date`, `pkexec`, uinput, D-Bus...) goes behind `#[cfg(target_os = "linux")]` or `#[cfg(unix)]`, with the Windows side next to it (as in `time_zones.rs`, `private_fs.rs`, `script_commands.rs`) or left out of Windows when the module is Linux-only. Tests that need Linux get the same `cfg`.
+- No new dependency in `menew-core` that does not build on Windows. Linux-only crates go under `[target.'cfg(target_os = "linux")'.dependencies]`.
+- Before a pull request that touches the core: `scripts/check-core-windows.sh` (type-check and clippy for Windows from Linux). Menew for Windows builds the core on a real Windows machine in its CI and runs its own tests through it.
+
 ## Code Quality Commands
 
 ```bash
 cargo check
 cargo test
 cargo clippy
+scripts/check-core-windows.sh   # menew-core for Windows (needs: rustup target add x86_64-pc-windows-gnu)
 ```
 
 When parity changes, run `python3 scripts/parity-check.py`; published parity IDs never change.

@@ -59,7 +59,7 @@ pub fn parse_rate(body: &str, to: &str) -> Option<f64> {
 /// no personal data. Only the currency codes and the amount-free rate query leave the machine.
 pub fn http_get(url: &str) -> Option<String> {
     HTTP_REQUESTS.fetch_add(1, Ordering::SeqCst);
-    let out = std::process::Command::new("curl")
+    let out = crate::sys::command("curl")
         .args([
             "--silent",
             "--show-error",

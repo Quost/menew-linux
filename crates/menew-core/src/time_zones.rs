@@ -1,18 +1,25 @@
 //! Time zones in the palette (port of `WorldClock.swift`): "15h sp em lisboa", "3pm ny to london",
 //! "hora em Tóquio", "lisboa".
 //!
-//! There is no time zone crate in the tree: zone names are checked against `/usr/share/zoneinfo`
+//! On Linux there is no time zone crate in the build: zone names are checked against `/usr/share/zoneinfo`
 //! and the UTC offset of a zone at an instant comes from `date` (coreutils) with `TZ` set, which
-//! applies the DST rules of the installed tzdata. Nothing here touches the network.
+//! applies the DST rules of the installed tzdata. Windows has neither, so there the same three questions
+//! (does a zone exist, which zones are there, what is its offset at an instant) are answered by the copy
+//! of the tz database built into chrono-tz (`tzdb` below), which the Linux tests check against the
+//! system's. Nothing here touches the network.
 
 use crate::format::format_time;
 use crate::i18n::Language;
 use crate::search::fold;
 use crate::strings::tr;
 use chrono::{Datelike, NaiveDate, TimeZone as _, Timelike};
+#[cfg(target_os = "linux")]
 use std::collections::HashMap;
+#[cfg(target_os = "linux")]
 use std::path::Path;
-use std::sync::{Mutex, OnceLock};
+#[cfg(target_os = "linux")]
+use std::sync::Mutex;
+use std::sync::OnceLock;
 
 /// A time zone: the one of the computer, or a tz database name ("Europe/Lisbon").
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,9 +55,7 @@ impl TzCtx {
                 return Some(tz);
             }
         }
-        let link = std::fs::read_link("/etc/localtime").ok()?;
-        let s = link.to_string_lossy().to_string();
-        let id = s.split("zoneinfo/").nth(1)?.to_string();
+        let id = system_zone_id()?;
         zone_exists(&id).then_some(id)
     }
 
@@ -73,6 +78,29 @@ fn valid_id(id: &str) -> bool {
         && id.chars().all(|c| c.is_ascii_alphanumeric() || "_/+-".contains(c))
 }
 
+/// The zone the computer is set to, as a tz database name.
+#[cfg(target_os = "linux")]
+fn system_zone_id() -> Option<String> {
+    let link = std::fs::read_link("/etc/localtime").ok()?;
+    let s = link.to_string_lossy().to_string();
+    Some(s.split("zoneinfo/").nth(1)?.to_string())
+}
+
+/// The zone the computer is set to, as a tz database name (Windows maps its own zone names to these).
+#[cfg(not(target_os = "linux"))]
+fn system_zone_id() -> Option<String> {
+    iana_time_zone::get_timezone().ok()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn named_offset(id: &str, ts: i64) -> Option<i32> {
+    if !zone_exists(id) {
+        return None;
+    }
+    tzdb::offset(id, ts)
+}
+
+#[cfg(target_os = "linux")]
 fn named_offset(id: &str, ts: i64) -> Option<i32> {
     // `date` treats an unknown TZ as UTC, so the name must exist in the tz database first
     if !zone_exists(id) {
@@ -138,10 +166,49 @@ const ALIASES: &[(&str, &str)] = &[
     ("utc", "UTC"), ("gmt", "UTC"),
 ];
 
+#[cfg(target_os = "linux")]
 const ZONEINFO: &str = "/usr/share/zoneinfo";
 
+/// The regions whose `Region/City` names are offered as cities.
+const REGIONS: [&str; 9] = ["Africa", "America", "Antarctica", "Asia", "Atlantic", "Australia", "Europe", "Indian", "Pacific"];
+
+#[cfg(target_os = "linux")]
 fn zone_exists(id: &str) -> bool {
     valid_id(id) && (id == "UTC" || Path::new(ZONEINFO).join(id).is_file())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn zone_exists(id: &str) -> bool {
+    valid_id(id) && (id == "UTC" || tzdb::exists(id))
+}
+
+/// The tz database built into chrono-tz: the zone rules on Windows. Compiled on Linux for the tests only,
+/// which compare it with the system tz database and `date`.
+#[cfg(any(not(target_os = "linux"), test))]
+mod tzdb {
+    use chrono::{Offset as _, TimeZone as _};
+    use chrono_tz::Tz;
+
+    pub fn exists(id: &str) -> bool {
+        id.parse::<Tz>().is_ok()
+    }
+
+    /// Every zone name of the given regions (`Region/City`, links included), sorted.
+    pub fn ids(regions: &[&str]) -> Vec<String> {
+        let mut out: Vec<String> = chrono_tz::TZ_VARIANTS
+            .iter()
+            .map(|tz| tz.name().to_string())
+            .filter(|n| n.split_once('/').is_some_and(|(region, _)| regions.contains(&region)))
+            .collect();
+        out.sort();
+        out
+    }
+
+    pub fn offset(id: &str, ts: i64) -> Option<i32> {
+        let tz: Tz = id.parse().ok()?;
+        let utc = chrono::DateTime::from_timestamp(ts, 0)?.naive_utc();
+        Some(tz.offset_from_utc_datetime(&utc).fix().local_minus_utc())
+    }
 }
 
 /// A zone from a tz database name found in the config ("Europe/Lisbon"); `None` if it is not installed.
@@ -192,9 +259,12 @@ mod settings_tests {
 /// Identifiers of the tz database (`Region/City`), sorted.
 fn known_ids() -> &'static Vec<String> {
     static IDS: OnceLock<Vec<String>> = OnceLock::new();
+    #[cfg(not(target_os = "linux"))]
+    return IDS.get_or_init(|| tzdb::ids(&REGIONS));
+    #[cfg(target_os = "linux")]
     IDS.get_or_init(|| {
         let mut out = Vec::new();
-        for region in ["Africa", "America", "Antarctica", "Asia", "Atlantic", "Australia", "Europe", "Indian", "Pacific"] {
+        for region in REGIONS {
             let base = Path::new(ZONEINFO).join(region);
             for e in walkdir::WalkDir::new(&base).into_iter().filter_map(Result::ok) {
                 if e.file_type().is_file() {
@@ -558,6 +628,28 @@ mod tests {
         assert_eq!(palette_query(&c, "firefox"), None);
         assert_eq!(palette_query(&c, "3pm"), None);
         assert_eq!(palette_query(&c, "3pm to nowhere"), None);
+    }
+
+    /// Windows answers from chrono-tz's copy of the tz database: it must agree with the system's and `date`.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_windows_tz_database_agrees_with_the_system() {
+        let july = 1783944000; // 2026-07-13 12:00 UTC
+        let nov = 1794657600; // 2026-11-14 12:00 UTC
+        for id in ["America/New_York", "America/Sao_Paulo", "Asia/Kolkata", "Europe/Lisbon", "Australia/Adelaide", "Asia/Kathmandu", "Pacific/Auckland"] {
+            assert!(tzdb::exists(id), "{id}");
+            for ts in [july, nov] {
+                assert_eq!(tzdb::offset(id, ts), named_offset(id, ts), "{id} at {ts}");
+            }
+        }
+        assert!(!tzdb::exists("No/Such_Zone"));
+        // the cities offered: every name in the system's regions is known to chrono-tz too, except the
+        // few the installed tzdata may have and chrono-tz's older or newer copy not (allow a handful)
+        let ours = tzdb::ids(&REGIONS);
+        let missing: Vec<_> = known_ids().iter().filter(|id| !ours.contains(id)).collect();
+        assert!(missing.len() <= 5, "missing from chrono-tz: {missing:?}");
+        assert!(ours.iter().any(|id| id == "America/Denver") && ours.iter().any(|id| id == "Pacific/Auckland"));
+        assert!(ours.iter().all(|id| REGIONS.iter().any(|r| id.starts_with(&format!("{r}/")))));
     }
 
     #[test]

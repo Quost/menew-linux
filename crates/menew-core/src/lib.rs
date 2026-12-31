@@ -39,7 +39,6 @@ pub mod sys;
 pub mod text_transforms;
 pub mod time_zones;
 pub mod timers;
-#[cfg(unix)]
 pub mod updates;
 pub mod windows;
 

@@ -2,17 +2,32 @@
 //! `udisksctl`...). Menew prefers these over extra crates: they are already on GNOME and KDE systems
 //! and every call is visible in `ps`. Nothing here touches the network.
 
+use std::ffi::OsStr;
 use std::process::{Command, Stdio};
+
+/// A [`Command`] for a helper program. On Windows it gets `CREATE_NO_WINDOW`: Menew is a GUI app, so a
+/// console program it starts (`curl`, `cmd`, `powershell`...) would otherwise flash a console window.
+pub fn command(program: impl AsRef<OsStr>) -> Command {
+    #[allow(unused_mut)]
+    let mut c = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+    c
+}
 
 /// Run a program and return its standard output when it exits with success.
 pub fn output(program: &str, args: &[&str]) -> Option<String> {
-    let out = Command::new(program).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    let out = command(program).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// Run a program and report whether it exited with success.
 pub fn run(program: &str, args: &[&str]) -> bool {
-    Command::new(program)
+    command(program)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

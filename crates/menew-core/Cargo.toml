@@ -3,7 +3,7 @@ name = "menew-core"
 version.workspace = true
 rust-version.workspace = true
 edition = "2021"
-description = "Core logic, desktop app scanning, database and i18n for Menew Linux"
+description = "Core logic, database and i18n shared by Menew for Linux and Menew for Windows"
 license = "GPL-3.0-only"
 
 [dependencies]
@@ -21,5 +21,13 @@ qrcodegen = "1.8"
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
 
+# Windows has no tz database on disk and no `date`: the zone rules come from chrono-tz's built-in copy
+# and the computer's zone from iana-time-zone (already in the tree through chrono)
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+chrono-tz = { version = "0.10", default-features = false, features = ["std"] }
+iana-time-zone = "0.1"
+
 [dev-dependencies]
 tempfile = "3.10"
+# the Linux tests also check the chrono-tz backend that Windows uses against the system tz database
+chrono-tz = { version = "0.10", default-features = false, features = ["std"] }

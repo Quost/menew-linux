@@ -16,7 +16,8 @@ pub struct CalcResult {
 /// `None` when the text is not a calculation (a lone number is not one either).
 pub fn evaluate(raw: &str, lang: Language) -> Option<CalcResult> {
     let q = raw.trim().to_lowercase();
-    if q.is_empty() {
+    // a pasted page is not a calculation (and must not cost a parse)
+    if q.is_empty() || q.chars().count() > MAX_LEN {
         return None;
     }
     if let Some(r) = percent_of(&q, lang).or_else(|| conversions::convert(&q, lang)) {
@@ -81,11 +82,30 @@ fn function(name: &str) -> Option<MathFn> {
 struct Parser {
     chars: Vec<char>,
     i: usize,
+    depth: usize,
 }
+
+/// Longest text the calculator reads.
+const MAX_LEN: usize = 512;
+/// Deepest nesting of parentheses, signs, powers, roots and functions. The parser recurses once per level, so this
+/// keeps it far from the end of a 1 MB stack (the UI thread on Windows) even in a debug build.
+const MAX_DEPTH: usize = 200;
 
 impl Parser {
     fn new(s: &str) -> Self {
-        Self { chars: s.chars().filter(|c| *c != ' ').collect(), i: 0 }
+        Self { chars: s.chars().filter(|c| *c != ' ').collect(), i: 0, depth: 0 }
+    }
+
+    /// Runs one nesting level, or gives up past [`MAX_DEPTH`]. A `None` ends the whole parse (nothing backtracks),
+    /// so the depth only has to come back down on success.
+    fn nested(&mut self, f: fn(&mut Self) -> Option<f64>) -> Option<f64> {
+        if self.depth >= MAX_DEPTH {
+            return None;
+        }
+        self.depth += 1;
+        let v = f(self)?;
+        self.depth -= 1;
+        Some(v)
     }
 
     fn parse(&mut self) -> Option<f64> {
@@ -138,6 +158,10 @@ impl Parser {
     }
 
     fn power(&mut self) -> Option<f64> {
+        self.nested(Self::power_level)
+    }
+
+    fn power_level(&mut self) -> Option<f64> {
         let base = self.unary()?;
         if self.peek() == Some('^') {
             self.i += 1;
@@ -148,6 +172,10 @@ impl Parser {
     }
 
     fn unary(&mut self) -> Option<f64> {
+        self.nested(Self::unary_level)
+    }
+
+    fn unary_level(&mut self) -> Option<f64> {
         match self.peek() {
             Some('-') => {
                 self.i += 1;
@@ -182,6 +210,10 @@ impl Parser {
     }
 
     fn primary(&mut self) -> Option<f64> {
+        self.nested(Self::primary_level)
+    }
+
+    fn primary_level(&mut self) -> Option<f64> {
         let c = self.peek()?;
         if c == '(' {
             self.i += 1;
@@ -263,4 +295,30 @@ mod tests {
         assert_eq!(ev("171!"), None);
         assert_eq!(ev("sqrt"), None);
     }
+
+    #[test]
+    fn pasted_or_deeply_nested_input_is_rejected_on_a_small_stack() {
+        // run where the Windows UI thread would: a 1 MB stack
+        std::thread::Builder::new()
+            .stack_size(1 << 20)
+            .spawn(|| {
+                let ev = |q: &str| evaluate(q, Language::En).map(|r| r.value);
+                assert_eq!(ev(&"(".repeat(100_000)), None);
+                assert_eq!(ev(&format!("{}1", "-".repeat(100_000))), None);
+                assert_eq!(ev(&format!("1+{}1", "1+".repeat(300))), None);
+                assert_eq!(ev(&format!("{}1{}", "(".repeat(250), ")".repeat(250))), None);
+                assert_eq!(ev(&format!("{}1", "-".repeat(400))), None);
+                assert_eq!(ev(&format!("{}1", "1^".repeat(250))), None);
+                assert_eq!(ev(&format!("{}1", "√".repeat(300))), None);
+                assert_eq!(ev(&format!("{}1", "sqrt".repeat(120))), None);
+                // deep but reasonable still works
+                assert_eq!(ev(&format!("{}1+1{}", "(".repeat(50), ")".repeat(50))).as_deref(), Some("2"));
+                assert_eq!(ev(&format!("{}1", "-".repeat(100))).as_deref(), Some("1"));
+                assert_eq!(ev(&format!("{}1", "1^".repeat(40))).as_deref(), Some("1"));
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
 }
