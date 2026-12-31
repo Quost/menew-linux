@@ -106,8 +106,13 @@ pub fn config_dir_from(xdg_config_home: Option<&str>, home: Option<&Path>) -> Pa
     }
 }
 
-/// The real user config directory (`$XDG_CONFIG_HOME` or `$HOME/.config`).
+/// The real user config directory (`$XDG_CONFIG_HOME` or `$HOME/.config`; `%APPDATA%` on Windows,
+/// which has no `HOME`).
 pub fn config_dir() -> PathBuf {
+    #[cfg(windows)]
+    if let Some(dir) = dirs::config_dir() {
+        return dir;
+    }
     let xdg = std::env::var("XDG_CONFIG_HOME").ok();
     let home = std::env::var_os("HOME").map(PathBuf::from);
     config_dir_from(xdg.as_deref().filter(|s| !s.is_empty()), home.as_deref())

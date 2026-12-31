@@ -399,7 +399,7 @@ pub fn check(feed: &Feed, current: &Version) -> Result<Option<Found>, UpdateErro
 }
 
 fn curl_base(insecure_ok: bool) -> std::process::Command {
-    let mut c = std::process::Command::new("curl");
+    let mut c = crate::sys::command("curl");
     c.args(["--silent", "--show-error", "--fail", "--location", "--max-redirs", "5"]);
     let proto = if insecure_ok { "=http,https" } else { "=https" };
     c.args(["--proto", proto, "--proto-redir", proto]);

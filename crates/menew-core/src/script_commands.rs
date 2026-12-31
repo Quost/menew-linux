@@ -172,7 +172,7 @@ pub fn execute(script: &Script, argument: Option<&str>) -> RunResult {
     if let Some(a) = argument {
         args.push(a.to_string());
     }
-    let mut command = std::process::Command::new(&exe);
+    let mut command = crate::sys::command(&exe);
     // apps started from the desktop often miss the user's own bin folders (the Windows PATH is fine as is)
     #[cfg(unix)]
     {
