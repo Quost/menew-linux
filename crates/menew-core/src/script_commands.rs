@@ -107,7 +107,31 @@ pub fn scan(dir: &Path) -> Vec<Script> {
     list
 }
 
+/// How to run a file on Windows, by its extension: PowerShell for `.ps1` (the user's own scripts folder, so
+/// the execution policy is bypassed for that one file, like an executable bit), `cmd` for `.cmd`/`.bat`,
+/// programs directly, the interpreters from `PATH` for the rest (`bash` from Git for Windows or WSL).
+#[cfg(windows)]
+pub fn launch_for(path: &Path, _executable: bool) -> (String, Vec<String>) {
+    let p = path.to_string_lossy().to_string();
+    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let via = |prog: &str, pre: &[&str]| {
+        let mut args: Vec<String> = pre.iter().map(|a| a.to_string()).collect();
+        args.push(p.clone());
+        (prog.to_string(), args)
+    };
+    match ext.as_str() {
+        "exe" | "com" => (p.clone(), vec![]),
+        "ps1" => via("powershell.exe", &["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]),
+        "cmd" | "bat" => via("cmd.exe", &["/C"]),
+        "py" => via("python", &[]),
+        "js" | "mjs" => via("node", &[]),
+        "rb" => via("ruby", &[]),
+        _ => via("bash", &[]),
+    }
+}
+
 /// How to run a file: an executable runs directly, the others through the interpreter of the extension.
+#[cfg(not(windows))]
 pub fn launch_for(path: &Path, executable: bool) -> (String, Vec<String>) {
     let p = path.to_string_lossy().to_string();
     if executable {
@@ -148,14 +172,19 @@ pub fn execute(script: &Script, argument: Option<&str>) -> RunResult {
     if let Some(a) = argument {
         args.push(a.to_string());
     }
-    let mut path_env = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into());
-    if let Some(home) = dirs::home_dir() {
-        path_env = format!("{}:/usr/local/bin:{}", home.join(".local/bin").display(), path_env);
+    let mut command = std::process::Command::new(&exe);
+    // apps started from the desktop often miss the user's own bin folders (the Windows PATH is fine as is)
+    #[cfg(unix)]
+    {
+        let mut path_env = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into());
+        if let Some(home) = dirs::home_dir() {
+            path_env = format!("{}:/usr/local/bin:{}", home.join(".local/bin").display(), path_env);
+        }
+        command.env("PATH", path_env);
     }
-    let child = std::process::Command::new(&exe)
+    let child = command
         .args(&args)
         .current_dir(script.path.parent().unwrap_or(Path::new(".")))
-        .env("PATH", path_env)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -207,24 +236,40 @@ pub fn ensure_folder() -> std::io::Result<PathBuf> {
     let dir = folder();
     if !dir.exists() {
         std::fs::create_dir_all(&dir)?;
-        let example = dir.join("hello.sh");
+        #[cfg(windows)]
         std::fs::write(
-            &example,
-            "#!/bin/bash\n\
-             # @raycast.title Hello from Menew\n\
-             # @raycast.icon 👋\n\
-             # @raycast.mode compact\n\
-             #\n\
-             # Each file in this folder becomes a command in Menew's palette (Ctrl+Alt+Space).\n\
-             # Modes: silent (nothing shown), compact (last line in a toast), fullOutput (a window with everything).\n\
-             # Add \"# @raycast.argument1 { \\\"placeholder\\\": \\\"name\\\" }\" and type the text after the title.\n\
-             \n\
-             echo \"Hello! Today is $(date +%A).\"\n",
+            dir.join("hello.ps1"),
+            "# @raycast.title Hello from Menew\r\n\
+             # @raycast.icon 👋\r\n\
+             # @raycast.mode compact\r\n\
+             #\r\n\
+             # Each file in this folder becomes a command in Menew's palette (Ctrl+Alt+Space).\r\n\
+             # Modes: silent (nothing shown), compact (last line in a toast), fullOutput (a window with everything).\r\n\
+             # Add \"# @raycast.argument1 { \\\"placeholder\\\": \\\"name\\\" }\" and type the text after the title ($args[0]).\r\n\
+             \r\n\
+             Write-Output \"Hello! Today is $((Get-Date).DayOfWeek).\"\r\n",
         )?;
-        #[cfg(unix)]
+        #[cfg(not(windows))]
         {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&example, std::fs::Permissions::from_mode(0o755))?;
+            let example = dir.join("hello.sh");
+            std::fs::write(
+                &example,
+                "#!/bin/bash\n\
+                 # @raycast.title Hello from Menew\n\
+                 # @raycast.icon 👋\n\
+                 # @raycast.mode compact\n\
+                 #\n\
+                 # Each file in this folder becomes a command in Menew's palette (Ctrl+Alt+Space).\n\
+                 # Modes: silent (nothing shown), compact (last line in a toast), fullOutput (a window with everything).\n\
+                 # Add \"# @raycast.argument1 { \\\"placeholder\\\": \\\"name\\\" }\" and type the text after the title.\n\
+                 \n\
+                 echo \"Hello! Today is $(date +%A).\"\n",
+            )?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&example, std::fs::Permissions::from_mode(0o755))?;
+            }
         }
     }
     Ok(dir)
@@ -308,6 +353,7 @@ mod tests {
         assert_eq!(s.argument.as_deref(), Some("text"));
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn interpreters_by_extension() {
         let p = |f: &str| launch_for(Path::new(f), false);
@@ -318,6 +364,35 @@ mod tests {
         assert_eq!(launch_for(Path::new("/x/a.sh"), true), ("/x/a.sh".into(), vec![]));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn interpreters_by_extension_on_windows() {
+        let p = |f: &str| launch_for(Path::new(f), false);
+        assert_eq!(p(r"C:\s\a.ps1").0, "powershell.exe");
+        assert_eq!(p(r"C:\s\a.ps1").1.last().map(String::as_str), Some(r"C:\s\a.ps1"));
+        assert_eq!(p(r"C:\s\a.cmd"), ("cmd.exe".into(), vec!["/C".into(), r"C:\s\a.cmd".into()]));
+        assert_eq!(p(r"C:\s\a.py"), ("python".into(), vec![r"C:\s\a.py".into()]));
+        assert_eq!(p(r"C:\s\a.exe"), (r"C:\s\a.exe".into(), vec![]));
+        assert_eq!(p(r"C:\s\a.sh").0, "bash");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn scan_and_run_a_script_on_windows() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("greet.cmd"),
+            "@echo off\r\nrem # @raycast.title Greet\r\nrem # @raycast.argument1 { \"placeholder\": \"who\" }\r\necho hello %1\r\n",
+        )
+        .unwrap();
+        let list = scan(dir.path());
+        assert_eq!(list.len(), 1);
+        let r = execute(&list[0], Some("world"));
+        assert_eq!(r.status, 0, "{}", r.error);
+        assert_eq!(r.output.trim(), "hello world");
+    }
+
+    #[cfg(unix)]
     #[test]
     fn scan_and_run_a_script() {
         use std::os::unix::fs::PermissionsExt;

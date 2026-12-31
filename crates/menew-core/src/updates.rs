@@ -5,6 +5,10 @@
 //! of an AppImage or a `.deb`. The network is `curl` (like `currency.rs`: no HTTP or TLS crate).
 //! Nothing leaves the machine except the two GET requests of a check (the listing and `update.json`) and the
 //! download of the artifact, all without any identifier: the only header is `User-Agent: Menew/<version>`.
+//!
+//! The feed, versions and signature checks build on Windows too (Windows 10 ships `curl.exe`), so the
+//! Windows app reads the same kind of signed `update.json`; the AppImage and `.deb` install steps and the
+//! restart are Unix only.
 
 use crate::sha256::sha256;
 use serde::{Deserialize, Serialize};
@@ -603,6 +607,7 @@ pub enum InstallError {
     Manual,
 }
 
+#[cfg(unix)]
 /// Replace `target` with the verified `new_file` (same folder, so the rename is atomic): the permissions of
 /// the old file are kept and the executable bits are set.
 pub fn replace_appimage(new_file: &Path, target: &Path) -> Result<(), InstallError> {
@@ -624,6 +629,7 @@ pub fn appimage_download_path(target: &Path) -> PathBuf {
     target.with_file_name(format!(".{name}.update"))
 }
 
+#[cfg(unix)]
 /// Install the `.deb` with polkit: `pkexec apt-get install -y <file>`. `pkexec` is looked up in `PATH`.
 pub fn install_deb(file: &Path) -> Result<(), InstallError> {
     let status = std::process::Command::new("pkexec")
@@ -639,6 +645,7 @@ pub fn install_deb(file: &Path) -> Result<(), InstallError> {
     }
 }
 
+#[cfg(unix)]
 /// Create a new folder `<base>/<prefix><random>` with mode 0700 (the semantics of `mkdtemp`): the name must
 /// not exist yet, so a folder or symlink planted by another user is never reused, and the result is checked
 /// to be a real folder owned by this user and private to it.
@@ -668,6 +675,7 @@ pub fn private_temp_dir(base: &Path, prefix: &str) -> std::io::Result<PathBuf> {
     Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free temporary folder name"))
 }
 
+#[cfg(unix)]
 /// Download, verify and install `found` the way `method` says. `on_stage` is told "download" before the
 /// download (the window shows it). The `.deb` file is kept in a private temporary folder.
 pub fn install(found: &Found, method: &InstallMethod, feed: &Feed, on_stage: &dyn Fn(&str)) -> Result<(), InstallError> {
@@ -717,6 +725,7 @@ pub fn install(found: &Found, method: &InstallMethod, feed: &Feed, on_stage: &dy
     }
 }
 
+#[cfg(unix)]
 /// The command that starts the new Menew once this process is gone (the single-instance application would
 /// otherwise hand the start over to the old one): waits for `pid` to exit, then runs `exe` with no arguments,
 /// which is a first launch, so the palette stays hidden.
@@ -794,6 +803,7 @@ mod tests {
         assert!(f.overridden && f.public_key == "AAAA");
     }
 
+    #[cfg(unix)]
     #[test]
     fn restart_command_waits_for_the_pid() {
         let c = restart_command(Path::new("/x/Menew.AppImage"), 42);
@@ -802,6 +812,7 @@ mod tests {
         assert_eq!(&args[3..], ["42", "/x/Menew.AppImage"]);
     }
 
+    #[cfg(unix)]
     #[test]
     fn private_temp_dir_is_new_and_private() {
         use std::os::unix::fs::PermissionsExt;
